@@ -21,6 +21,7 @@ vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
 const OF_SHARED_SPACES = /shared|clipboard|spaceActivity|spaceWork|onSpace/i
+const LINK_THAT_OPENED_THE_APP = ['sharedSpaceTakeOpenedLink', 'onSharedSpaceLinkOpened']
 
 let root: Root
 let host: HTMLElement
@@ -80,13 +81,13 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-it('calls nothing and loads nothing of shared spaces without one, also while a space is open', async () => {
+it('only asks for a link that opened the app and loads nothing of shared spaces without one, also while a space is open', async () => {
   await start({ spaces: { Algebra: space } })
   await openSpace()
   onDataChanged()
   await settle()
   expect([...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Share')).toBe(true)
-  expect(ofSharedSpaces()).toEqual([])
+  expect(ofSharedSpaces()).toEqual(LINK_THAT_OPENED_THE_APP)
   expect([...loaded]).toEqual([])
 })
 
