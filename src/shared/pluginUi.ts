@@ -280,6 +280,8 @@ export interface PluginRegistrations {
   spaceSetup(setup: PluginSpaceSetup): void
 }
 
+export type PluginButtonKind = 'nav' | 'panel' | 'deckAction' | 'deckMenu' | 'cardMenu' | 'editorTool' | 'noteTool'
+
 export interface PluginSpaceModule {
   kind: string
   pluginId?: string
@@ -327,6 +329,7 @@ export interface PluginUiApi {
   fileUrl(name: string): Promise<string>
   uploadUrl(): Promise<string>
   register: PluginRegistrations
+  setVisible(kind: PluginButtonKind, id: string, visible: boolean): void
   /**
    * What `activate` of a plug-in listed in the manifest's `requires` returned, once that has finished. Rejects for a
    * plug-in that is not listed, that has no window module, or that is not ready in 10 seconds.

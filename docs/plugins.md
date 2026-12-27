@@ -640,6 +640,11 @@ there.
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
 | `space.setup` | `register.spaceSetup` | `{ id, title, render({ host, name, value, onChange }), onCreated({ path, value }, host) }`: a part of the last step of making a space; `onCreated` gets the chosen value once the space is made (1.17) |
 
+`api.setVisible(kind, id, visible)` hides or shows one of your own buttons at once, without a reload. `kind` is `nav`,
+`panel`, `deckAction`, `deckMenu`, `cardMenu`, `editorTool` or `noteTool`, and `id` the id you registered with it. An id
+you did not register in that kind throws. A hidden panel that is open stays open, and a page that opens a panel by id
+still works. `visible` of a deck action still applies too. Hidden parts are forgotten when the plug-in is unloaded.
+
 `host.view` says where the user is, and changes as they move. A panel can use it to follow them:
 
 | Field | Value |
@@ -944,6 +949,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   in 4.3).
 - `register.menuItem({ id, run(host) })` gives a declared menu item its action (1.10); an id that is not in the
   manifest's `menuItems` fails the load.
+- `api.setVisible(kind, id, visible)` shows or hides a button you registered (4.3), for example one that needs a
+  provider to be set up. It can be called right after `register`, inside `activate`. Only your own parts can change.
 - `register.noteTool({ id, label, icon, run(editor, host) })` adds an icon button in a row above the notes editor (the
   row is not there when no plug-in registered a tool). `editor.text()` is the Markdown source of the open note and
   `editor.path` its path. `replaceSelection` and `insertText` are changes of the editor, so the user can undo them, and
