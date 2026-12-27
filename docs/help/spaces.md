@@ -16,6 +16,8 @@ its design, and the preview beside them shows the space as you choose:
 4. **Start:** an **Overview** with the statistics, or one of the [templates](help:spaces#templates).
 5. **Daily goal:** how many new cards and reviews a day, from **Gentle** to **Sprint**, with your own numbers, or without
    a limit. These are the [daily limits](help:studying#deck-options) of the space.
+6. **Plug-ins:** only there when a plug-in takes part, for example to link a course. It is optional, and the plug-in does
+   its part once the space is made.
 
 **Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
 yet, [[↵]] picks it first, and in a number of the daily goal it takes you to **Create space**. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
@@ -33,6 +35,10 @@ Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **
 starred ones at the top of the sidebar and on the start page.
 
 To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
+## Working together
+
+Click **Share** next to a space's name to work in it with others ([shared spaces](help:shared-spaces)).
 
 ## Templates
 
@@ -106,6 +112,8 @@ space. Each device remembers its own place.
   for its **+** and **⋯**: rename it (or double-click its name), move it up or down, or delete it. Click a group's
   arrow to fold it. **Collapse all** and **Expand all** in the space's **⋯** menu fold or open all groups at once, also
   **New in this space**. Widgets themselves don't fold.
+- **Widgets of a plug-in you do not have:** the widget names the plug-in and says whether it is not installed or turned
+  off. **Open plug-ins** leads to where you add it or turn it on. The widget comes back by itself.
 - **New items:** a deck, folder, note or file that is new in the folder goes into a group by itself: into **Decks**,
   **Folders**, **Notes** or **PDFs** (for all other files too), else into **Vocabulary**, **Grammar** or **Slides**, else into the
   group that mostly holds things of its kind, else into a new group of that name. Turn this off for all spaces in **Settings › Spaces › Sort new items in**.

@@ -15,6 +15,12 @@ reached; changes wait and are sent later.
 
 You can use both at once. A device with both passes on what one brings to the other.
 
+With a sync server, changes from your other devices arrive within seconds. While nothing changes, almost nothing is sent.
+[Shared spaces](help:shared-spaces) update live while they are open.
+
+The bottom of the sidebar shows the state of the sync. When a sync takes longer, a ring there shows how far it is, and next
+to it about how long it still takes. Point at it to see how much is done.
+
 ## Notes and files
 
 Notes and files are synced from your notes folder, also when you change, rename or move them in Finder or another
@@ -40,6 +46,9 @@ another device, or when the device was away for very long. Settings then says th
 **Sign in again…** and sign in with the same account: your data, the sync password and your shared decks stay, and
 syncing goes on where it stopped. You do not need to disconnect.
 
+To sign this device out yourself, click **Sign out…** at the top of **Settings › Sync server**. It stops syncing with the
+server; your data here and on the server stays.
+
 ## The sync password
 
 With a sync password, everything is encrypted on your device before it leaves it. A sync server always encrypts.
@@ -53,8 +62,7 @@ With a sync server, open a deck's **Share** dialog (the button on its page, its 
 **Can read** or **Can edit**. They get the deck with its cards and images, and every change after that. Everyone
 keeps their own learning progress.
 
-Folders and spaces cannot be shared: to share a course, share each of its decks. The other person gets each deck at
-the top level; the space's page, notes and PDFs stay with you.
+To share a whole course with its notes and files, share its space instead ([shared spaces](help:shared-spaces)).
 
 To give someone a copy without a server, export it as a file instead ([deck files](help:data#deck-files)).
 

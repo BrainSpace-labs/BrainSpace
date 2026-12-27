@@ -10,7 +10,7 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
-  type Permission,
+  type PluginAccess,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -18,8 +18,12 @@ import {
   type PluginStatus,
   type PluginUiSource,
   appTooOld,
-  parseManifest
+  grantedPermissions,
+  hasFullAccess,
+  parseManifest,
+  runsInSandbox
 } from '../shared/plugins'
+import { blockedReason, type BlockedPlugin } from '../shared/pluginBlockList'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginBackgroundGroup } from '../shared/pluginBackgrounds'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
@@ -28,9 +32,10 @@ import type { Hooks } from './hooks'
 import { announceTo } from './pluginEvents'
 import { runPluginChecks, type CheckOptions } from './pluginChecks'
 import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
+import { PluginFetches } from './pluginFetch'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
-import { readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
-import { PluginSettings, PluginStateFile, type StoredPlugin } from './pluginStore'
+import { contentHash, readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
+import { PluginSettings, PluginStateFile, type PluginAgreement, type StoredPlugin } from './pluginStore'
 import type { SecretStore } from './secrets'
 import type { PluginTool, PluginTools } from './pluginTools'
 import { PluginProcess, type InstalledPlugin } from './plugins'
@@ -47,7 +52,7 @@ export type Emit = (name: string, payload?: unknown) => void
 export interface PluginTiming {
   checks: Pick<CheckOptions, 'processMs' | 'coreMs' | 'hookMs'>
   hooks: Partial<HookTimeouts>
-  /** How long the window may take to confirm that it loaded a plug-in, once it asked for them. */
+  /** How long the window may take to confirm that it loaded a plug-in, once it asked for them and loaded what the plug-in requires. */
   windowMs: number
   /** How long a request of the window to a plug-in may go without an answer. */
   requestMs: number
@@ -66,16 +71,20 @@ export interface PluginManagerOptions {
   handlers: () => Handlers
   emit: Emit
   /** The internal MCP server, started when a plug-in asks for it. */
-  mcpEndpoint: () => Promise<McpEndpoint | null> | McpEndpoint | null
+  mcpEndpoint: (pluginId: string) => Promise<McpEndpoint | null> | McpEndpoint | null
+  revokeMcp?: (pluginId: string) => void
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
+  sandbox?: string
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
   secrets?: SecretStore | null
   appVersion?: () => Promise<string | null>
+  loadBlockList?: () => Promise<BlockedPlugin[]>
   timing?: Partial<PluginTiming>
 }
 
 const DEFAULT_TIMING: PluginTiming = { checks: {}, hooks: {}, windowMs: 20_000, requestMs: 120_000, stagedMs: 600_000 }
+const BLOCK_LIST_MAX_AGE = 24 * 60 * 60 * 1000
 const STRIKES_TO_TURN_OFF = 5
 const RUNTIME_ERRORS_KEPT = 20
 const UPLOAD_MS = 600_000
@@ -102,12 +111,31 @@ interface Entry {
   seen: string | null
   /** Set while the plug-in waits for what it requires: why it goes live once that is live, told to it as the reason of `app.ready`. */
   pendingCause: AppReadyEvent['reason'] | null
+  held: boolean
 }
 
 interface Staged {
   plugin: StagedPlugin
   timer: ReturnType<typeof setTimeout>
 }
+
+interface Review {
+  id: string
+  agreement: PluginAgreement
+}
+
+const HELD = 'It was copied in or changed outside BrainSpace and does not run until you agree to it in the plug-in manager'
+const CHANGED_AGAIN = 'The files of this plug-in changed again. Close this and review it once more.'
+
+const accessOf = ({ api, permissions, main, ui }: PluginManifest) => ({ api, permissions, hasBackend: !!main, hasUi: !!ui })
+
+const isProgram = ({ api, hasBackend, permissions }: PluginAccess): boolean => hasBackend && !runsInSandbox(api, hasBackend, permissions)
+
+const agreementTo = (dir: string, manifest: PluginManifest): PluginAgreement => ({
+  hash: contentHash(dir, manifest),
+  version: manifest.version,
+  ...accessOf(manifest)
+})
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -199,7 +227,9 @@ export class PluginManager implements Hooks {
   private busy = 0
   private readonly arriving = new Map<string, string>()
   private readonly staged = new Map<string, Staged>()
+  private readonly reviews = new Map<string, Review>()
   private appVersion: string | null = null
+  private refreshingBlockList: Promise<void> | null = null
 
   constructor(private readonly o: PluginManagerOptions) {
     this.state = new PluginStateFile(join(o.dataDir, 'plugins.json'))
@@ -254,9 +284,9 @@ export class PluginManager implements Hooks {
   /** The modules the window loads: of the plug-ins that are on and passed the script checks. */
   uiSources(): PluginUiSource[] {
     this.windowSeen = true
-    for (const entry of this.entries.values()) if (entry.awaitingWindow && !entry.windowTimer) this.armWindowTimer(entry)
+    this.armWindowTimers()
     const sources: PluginUiSource[] = []
-    for (const entry of this.entries.values()) {
+    for (const entry of this.requiredFirst()) {
       const manifest = entry.plugin?.manifest
       if (!entry.live || !manifest?.ui) continue
       sources.push({ id: manifest.id, version: manifest.version, revision: revisionOf(entry.signature), module: manifest.ui, styles: manifest.styles ?? null, extends: manifest.extends, requires: manifest.requires })
@@ -277,6 +307,7 @@ export class PluginManager implements Hooks {
     entry.check = { at: Date.now(), ok: true, steps }
     this.state.set(id, { check: entry.check })
     if (wasAwaiting) this.state.doneLoading(id)
+    this.armWindowTimers()
     this.changed()
   }
 
@@ -336,7 +367,9 @@ export class PluginManager implements Hooks {
   readUiFile(id: string, file: string): string {
     const path = this.uiFile(id, file)
     if (!path) throw new Error(`${id} has no window file ${file}`)
-    return readFileSync(path, 'utf8')
+    const text = readFileSync(path, 'utf8')
+    if (!this.mayRun(id)) throw new Error(HELD)
+    return text
   }
 
   /** A file the plug-in stored in its folder of files. */
@@ -381,12 +414,12 @@ export class PluginManager implements Hooks {
       .map((t) => t.manifest)
   }
 
-  notify(point: ExtensionPoint, payload: unknown, except?: string): Promise<void> {
-    return this.hooks.notify(point, payload, except)
+  notify(point: ExtensionPoint, payload: unknown, except?: string, timedOut?: Set<string>): Promise<void> {
+    return this.hooks.notify(point, payload, except, timedOut)
   }
 
-  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null): Promise<T> {
-    return this.hooks.filter(point, value, accept)
+  filter<T>(point: ExtensionPoint, value: T, accept: (answer: unknown, before: T) => T | null, timedOut?: Set<string>): Promise<T> {
+    return this.hooks.filter(point, value, accept, timedOut)
   }
 
   provide(point: ExtensionPoint, ...args: unknown[]): Promise<unknown> {
@@ -413,6 +446,7 @@ export class PluginManager implements Hooks {
       this.appVersion = await this.readAppVersion()
       this.clearStagingDir()
       this.scan()
+      if (!this.state.agreementRequired) this.agreeToInstalled()
       this.turnOffInterrupted()
       for (const entry of [...this.entries.values()]) {
         if (!entry.plugin || !this.isOn(entry.id)) continue
@@ -430,6 +464,7 @@ export class PluginManager implements Hooks {
     for (const entry of this.entries.values()) {
       this.clearWindowTimer(entry)
       entry.process?.stop()
+      this.o.revokeMcp?.(entry.id)
       this.state.doneLoading(entry.id)
     }
   }
@@ -459,7 +494,7 @@ export class PluginManager implements Hooks {
       const entry = this.installed(id)
       const fresh = this.adopt(id, entry.dir)
       if (this.isOn(id)) return void (await this.load(fresh, 'reload'))
-      if (!fresh.plugin) return this.changed()
+      if (!fresh.plugin || fresh.held) return this.changed()
       this.keepOff(fresh, await this.verify(fresh))
     })
   }
@@ -529,6 +564,7 @@ export class PluginManager implements Hooks {
         continue
       }
       this.arriving.delete(id)
+      void this.refreshBlockList()
       await this.exclusive(async () => {
         const entry = this.adopt(id, dir)
         if (entry.problem) {
@@ -557,8 +593,9 @@ export class PluginManager implements Hooks {
 
   /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */
   stage(source: string | Uint8Array): Promise<InstallPreview> {
-    return Promise.resolve().then(() => {
+    return this.refreshBlockList().then(() => {
       const plugin = this.unpack(source)
+      this.refuseBlocked(plugin)
       const token = randomUUID()
       const timer = setTimeout(() => this.discardStaged(token), this.timing.stagedMs)
       timer.unref?.()
@@ -567,9 +604,11 @@ export class PluginManager implements Hooks {
     })
   }
 
-  /** Installs or updates with a plug-in that was staged. Never throws. */
+  /** Installs or updates with a plug-in that was staged, or starts one that was reviewed. Throws only when a reviewed one changed again. */
   installStaged(token: string): Promise<InstallResult> {
     return this.exclusive(async () => {
+      const review = this.reviews.get(token)
+      if (review) return this.agree(token, review)
       const entry = this.staged.get(token)
       if (!entry || !existsSync(entry.plugin.dir)) {
         this.discardStaged(token)
@@ -587,6 +626,7 @@ export class PluginManager implements Hooks {
 
   /** The user chose not to install a staged plug-in. */
   discardStaged(token: string): void {
+    this.reviews.delete(token)
     const entry = this.staged.get(token)
     if (!entry) return
     clearTimeout(entry.timer)
@@ -605,10 +645,149 @@ export class PluginManager implements Hooks {
     })
   }
 
+  get developerMode(): boolean {
+    return this.state.developerMode
+  }
+
+  setDeveloperMode(on: boolean): Promise<void> {
+    return this.exclusive(async () => {
+      this.state.setDeveloperMode(on)
+      for (const entry of [...this.entries.values()]) {
+        if (!entry.plugin || (on ? !entry.held : this.isAgreed(entry))) continue
+        const fresh = this.adopt(entry.id, entry.dir)
+        if (this.isOn(entry.id)) await this.load(fresh, 'reload')
+      }
+      this.changed()
+    })
+  }
+
+  review(id: string): Promise<InstallPreview> {
+    return this.exclusive(() => {
+      const entry = this.installed(id)
+      if (!entry.plugin) throw new Error(entry.problem ?? 'The plug-in cannot be read')
+      const hash = contentHash(entry.dir, entry.plugin.manifest)
+      const manifest = readManifest(entry.dir)
+      const token = randomUUID()
+      this.reviews.set(token, { id, agreement: { hash, version: manifest.version, ...accessOf(manifest) } })
+      return { ...this.previewOf(token, manifest), inPlace: true }
+    })
+  }
+
+  mayRun(id: string): boolean {
+    const entry = this.entries.get(id)
+    return entry?.live === true && this.stillAgreed(entry)
+  }
+
+  private async agree(token: string, { id, agreement }: Review): Promise<InstallResult> {
+    this.reviews.delete(token)
+    const { plugin, dir } = this.installed(id)
+    if (!plugin || contentHash(dir, plugin.manifest) !== agreement.hash) throw new Error(CHANGED_AGAIN)
+    const wasOn = this.isOn(id)
+    this.state.set(id, { agreed: agreement })
+    const fresh = this.adopt(id, dir)
+    if (wasOn) await this.load(fresh, 'install')
+    else this.changed()
+    if (fresh.held) throw new Error(CHANGED_AGAIN)
+    const failed = wasOn && !this.isOn(id)
+    return {
+      id,
+      name: this.nameOf(id),
+      version: agreement.version,
+      updated: false,
+      previousVersion: null,
+      ok: !failed,
+      ...(failed ? { error: fresh.check?.error } : {})
+    }
+  }
+
+  private agreeToInstalled(): void {
+    const agreed = new Map<string, PluginAgreement>()
+    for (const { id, dir, plugin } of this.entries.values()) {
+      if (!plugin) continue
+      try {
+        agreed.set(id, agreementTo(dir, plugin.manifest))
+      } catch (e) {
+        console.error(`The files of the plug-in ${id} cannot be read`, e)
+      }
+    }
+    this.state.requireAgreement(agreed)
+  }
+
+  private isAgreed(entry: Entry): boolean {
+    if (this.state.developerMode || !this.state.agreementRequired) return true
+    const agreed = this.state.get(entry.id)?.agreed
+    if (!agreed || !entry.plugin) return false
+    try {
+      return contentHash(entry.dir, entry.plugin.manifest) === agreed.hash
+    } catch {
+      return false
+    }
+  }
+
+  private stillAgreed(entry: Entry): boolean {
+    if (this.isAgreed(entry)) return true
+    this.hold(entry)
+    return false
+  }
+
+  private hold(entry: Entry): void {
+    this.deactivate(entry)
+    entry.held = true
+    entry.pendingCause = null
+    this.state.doneLoading(entry.id)
+    this.addNotice(entry.id, this.nameOf(entry.id), HELD)
+    this.changed()
+  }
+
   // --- checking and turning off ---
+
+  refreshBlockList(): Promise<void> {
+    const load = this.o.loadBlockList
+    if (!load || !this.blockListDue()) return Promise.resolve()
+    this.refreshingBlockList ??= load()
+      .then((blocked) => this.setBlocked(blocked))
+      .catch((error) => console.error('Loading the blocked plug-ins failed:', error))
+      .finally(() => {
+        this.refreshingBlockList = null
+      })
+    return this.refreshingBlockList
+  }
+
+  blockListDue(now = Date.now()): boolean {
+    const age = now - this.state.blockList.checkedAt
+    return !(age >= 0 && age < BLOCK_LIST_MAX_AGE)
+  }
+
+  setBlocked(blocked: BlockedPlugin[]): Promise<void> {
+    this.state.setBlockList({ checkedAt: Date.now(), blocked })
+    return this.exclusive(() => {
+      for (const entry of this.entries.values()) {
+        const check = this.blockedCheck(entry)
+        if (check && this.isOn(entry.id)) this.turnOff(entry, check)
+      }
+      this.changed()
+    })
+  }
+
+  private blockedCheck(entry: Entry): PluginCheck | null {
+    const { checkedAt, blocked } = this.state.blockList
+    const error = entry.plugin && blockedReason(blocked, entry.plugin.manifest)
+    return error ? { at: checkedAt, ok: false, steps: [], error } : null
+  }
+
+  private refuseBlocked({ manifest, dir }: StagedPlugin): void {
+    const error = blockedReason(this.state.blockList.blocked, manifest)
+    if (!error) return
+    rmSync(dir, { recursive: true, force: true })
+    throw new Error(`${manifest.name} ${manifest.version} cannot be installed. ${error}`)
+  }
 
   /** Checks a plug-in and starts it once what it requires is live; until then it waits. Starts the plug-ins that waited for it. */
   private async load(entry: Entry, cause: AppReadyEvent['reason']): Promise<boolean> {
+    if (entry.held) {
+      this.hold(entry)
+      return false
+    }
     entry.pendingCause = null
     const cycle = this.cycleOf(entry)
     if (cycle) {
@@ -620,6 +799,10 @@ export class PluginManager implements Hooks {
       return false
     }
     const check = await this.verify(entry)
+    if (entry.held) {
+      this.changed()
+      return false
+    }
     if (!check.ok) {
       this.turnOff(entry, check)
       return false
@@ -656,13 +839,15 @@ export class PluginManager implements Hooks {
     const plugin = entry.plugin
     if (!plugin) return this.problemCheck(entry)
     this.deactivate(entry)
+    const blocked = this.blockedCheck(entry)
+    if (blocked) return blocked
     entry.checking = true
     entry.strikes = 0
     this.state.markLoading(entry.id)
     this.changed()
     let check: PluginCheck
     try {
-      check = await runPluginChecks(plugin, { runtime: this.o.runtime, ...this.timing.checks })
+      check = await runPluginChecks(plugin, { runtime: this.o.runtime, sandbox: this.o.sandbox, mayStart: () => this.stillAgreed(entry), ...this.timing.checks })
     } catch (e) {
       check = { at: Date.now(), ok: false, steps: [{ name: 'core', ok: false, error: `The check itself failed: ${reason(e)}`, ms: 0 }], error: `The check itself failed: ${reason(e)}` }
     }
@@ -679,6 +864,7 @@ export class PluginManager implements Hooks {
     if (manifest.main && !manifest.methods.length) {
       entry.process = this.spawn(entry.plugin!)
       if (manifest.keepAlive) entry.process.ensureStarted()
+      if (entry.held) return
     }
     if (manifest.ui) {
       entry.awaitingWindow = true
@@ -693,22 +879,29 @@ export class PluginManager implements Hooks {
   private spawn(plugin: InstalledPlugin): PluginProcess {
     const { id, keepAlive } = plugin.manifest
     const entry = this.entries.get(id)!
+    const fetches = new PluginFetches(plugin.manifest.permissions)
     const host = hostHandler(id, {
+      api: plugin.manifest.api,
+      permissions: plugin.manifest.permissions,
       handlers: this.o.handlers,
       settings: this.settings,
       mediaDir: this.o.mediaDir,
-      mcp: this.o.mcpEndpoint,
+      mcp: (pluginId) => (entry.live ? this.o.mcpEndpoint(pluginId) : null),
       changed: () => this.o.emit('data:changed'),
-      callPlugin: (from, target, name, args) => this.callBetween(from, target, name, args)
+      callPlugin: (from, target, name, args) => this.callBetween(from, target, name, args),
+      fetches
     })
     return new PluginProcess(plugin, {
       runtime: this.o.runtime,
+      sandbox: this.o.sandbox,
       timeoutMs: this.timing.requestMs,
       ...(keepAlive ? { idleMs: 0 } : {}),
       env: { BRAINSPACE_PLUGIN_ID: id, BRAINSPACE_PLUGIN_DATA: this.settings.dir(id), BRAINSPACE_MEDIA_DIR: this.o.mediaDir },
       onHost: host,
+      mayStart: () => this.stillAgreed(entry),
       onEvent: (name, payload) => this.o.emit(PLUGIN_EVENTS.message, { id, name, payload }),
-      onEnded: (message) => this.strike(entry, message)
+      onEnded: (message) => this.strike(entry, message),
+      onGone: () => fetches.stop()
     })
   }
 
@@ -717,6 +910,7 @@ export class PluginManager implements Hooks {
     this.clearWindowTimer(entry)
     entry.process?.stop()
     entry.process = null
+    this.o.revokeMcp?.(entry.id)
     entry.live = false
     entry.awaitingWindow = false
     for (const dependent of this.dependentsOf(entry.id)) {
@@ -759,8 +953,13 @@ export class PluginManager implements Hooks {
     if (entry && entry.strikes > 0) entry.strikes--
   }
 
+  private armWindowTimers(): void {
+    for (const entry of this.entries.values()) if (entry.awaitingWindow && !entry.windowTimer) this.armWindowTimer(entry)
+  }
+
   private armWindowTimer(entry: Entry): void {
     this.clearWindowTimer(entry)
+    if ([...this.requirementsOf(entry)].some((required) => required.awaitingWindow)) return
     entry.windowTimer = setTimeout(() => this.reportUi(entry.id, false, 'the window did not confirm that it loaded the plug-in'), this.timing.windowMs)
     entry.windowTimer.unref?.()
   }
@@ -773,7 +972,7 @@ export class PluginManager implements Hooks {
   // --- finding ---
 
   private newEntry(id: string, dir: string): Entry {
-    return { id, dir, plugin: null, problem: null, process: null, live: false, checking: false, awaitingWindow: false, activatedAt: 0, windowTimer: null, strikes: 0, runtimeErrors: [], check: this.state.get(id)?.check ?? null, signature: 'gone', seen: null, pendingCause: null }
+    return { id, dir, plugin: null, problem: null, process: null, live: false, checking: false, awaitingWindow: false, activatedAt: 0, windowTimer: null, strikes: 0, runtimeErrors: [], check: this.state.get(id)?.check ?? null, signature: 'gone', seen: null, pendingCause: null, held: false }
   }
 
   /** (Re)reads a plug-in's folder into an entry, replacing the one there. */
@@ -795,6 +994,8 @@ export class PluginManager implements Hooks {
       entry.problem = reason(e)
     }
     entry.signature = signatureOf(dir, watchedManifest(entry))
+    entry.held = !!entry.plugin && !this.isAgreed(entry)
+    if (old?.held && !entry.held) this.noticeList.delete(id)
     this.entries.set(id, entry)
     return entry
   }
@@ -843,6 +1044,7 @@ export class PluginManager implements Hooks {
     const entry = this.installed(id)
     if (!entry.live || !entry.plugin) {
       const name = entry.plugin?.manifest.name ?? id
+      if (entry.held && this.isOn(id)) throw new Error(`${name} is not running. ${HELD}`)
       const waiting = this.waitingReason(entry)
       if (waiting) throw new Error(`${name} is not running. ${waiting}`)
       throw new Error(this.isOn(id) && !entry.check?.ok ? `${name} is still being checked` : `${name} is turned off`)
@@ -873,7 +1075,7 @@ export class PluginManager implements Hooks {
 
   /** On, not running, and not for want of a check: it waits for what it requires. */
   private isWaiting(entry: Entry): boolean {
-    return !!entry.plugin && this.isOn(entry.id) && !entry.live && !entry.checking && this.unmet(entry).length > 0
+    return !!entry.plugin && this.isOn(entry.id) && !entry.held && !entry.live && !entry.checking && this.unmet(entry).length > 0
   }
 
   private nameOf(id: string): string {
@@ -891,28 +1093,34 @@ export class PluginManager implements Hooks {
     const entry = this.entries.get(id)
     if (!entry) return 'is not installed'
     if (!entry.plugin || !this.isOn(id)) return entry.check && !entry.check.ok ? 'failed its checks' : 'is off'
+    if (entry.held) return 'waits for your agreement'
     return this.isWaiting(entry) ? 'is waiting for what it needs' : 'is still loading'
+  }
+
+  private requirementsOf(entry: Entry): Set<Entry> {
+    const seen = new Set<Entry>()
+    const queue = [entry]
+    for (let next = queue.pop(); next; next = queue.pop()) {
+      for (const id of next.plugin?.manifest.requires ?? []) {
+        const required = this.entries.get(id)
+        if (required?.plugin && !required.held && this.isOn(id) && !seen.has(required)) {
+          seen.add(required)
+          queue.push(required)
+        }
+      }
+    }
+    return seen
+  }
+
+  private requiredFirst(): Entry[] {
+    return [...this.entries.values()].sort((a, b) => this.requirementsOf(a).size - this.requirementsOf(b).size)
   }
 
   /** The plug-ins that need each other, with this one among them, or null. Only plug-ins that are on count. */
   private cycleOf(entry: Entry): Entry[] | null {
-    const reach = (from: Entry): Set<Entry> => {
-      const seen = new Set<Entry>()
-      const queue = [from]
-      for (let next = queue.pop(); next; next = queue.pop()) {
-        for (const id of next.plugin?.manifest.requires ?? []) {
-          const required = this.entries.get(id)
-          if (required?.plugin && this.isOn(id) && !seen.has(required)) {
-            seen.add(required)
-            queue.push(required)
-          }
-        }
-      }
-      return seen
-    }
-    const forward = reach(entry)
+    const forward = this.requirementsOf(entry)
     if (!forward.has(entry)) return null
-    return [...forward].filter((member) => reach(member).has(entry))
+    return [...forward].filter((member) => this.requirementsOf(member).has(entry))
   }
 
   private cycleCheck(cycle: Entry[], after = ''): PluginCheck {
@@ -938,8 +1146,10 @@ export class PluginManager implements Hooks {
   }
 
   private previewOf(token: string, manifest: PluginManifest): InstallPreview {
-    const current = this.entries.get(manifest.id)?.plugin?.manifest
-    const before: Permission[] = current?.permissions ?? []
+    const entry = this.entries.get(manifest.id)
+    const installed = entry?.plugin?.manifest
+    const current = entry?.held ? this.state.get(manifest.id)?.agreed : installed && { version: installed.version, ...accessOf(installed) }
+    const before = current ? grantedPermissions(current) : []
     return {
       token,
       id: manifest.id,
@@ -947,12 +1157,15 @@ export class PluginManager implements Hooks {
       version: manifest.version,
       author: manifest.author,
       description: manifest.description,
+      api: manifest.api,
       permissions: manifest.permissions,
       extends: manifest.extends,
       hasBackend: !!manifest.main,
       hasUi: !!manifest.ui,
-      installed: current ? { version: current.version, permissions: before } : null,
-      newPermissions: manifest.permissions.filter((p) => !before.includes(p))
+      installed: current ? { version: current.version, permissions: current.permissions } : null,
+      newPermissions: manifest.permissions.filter((p) => !before.includes(p)),
+      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current)),
+      newProgram: isProgram(accessOf(manifest)) && !(current && isProgram(current))
     }
   }
 
@@ -979,6 +1192,7 @@ export class PluginManager implements Hooks {
   }
 
   private async put(staged: StagedPlugin): Promise<InstallResult> {
+    this.refuseBlocked(staged)
     const { manifest } = staged
     const id = manifest.id
     this.appVersion = await this.readAppVersion()
@@ -987,6 +1201,7 @@ export class PluginManager implements Hooks {
       rmSync(staged.dir, { recursive: true, force: true })
       throw new Error(tooOld)
     }
+    const agreed = agreementTo(staged.dir, manifest)
     const target = join(this.o.pluginsDir, id)
     const result = (ok: boolean, previous: string | null, error?: string): InstallResult => ({
       id,
@@ -1018,10 +1233,10 @@ export class PluginManager implements Hooks {
       return result(false, previousVersion, `The plug-in could not be put in place: ${reason(e)}`)
     }
 
+    const userOff = switchedOffByUser(previousState)
+    this.state.set(id, { enabled: !userOff, check: null, switchedOff: userOff, agreed })
     const entry = this.adopt(id, target)
     entry.runtimeErrors = []
-    const userOff = switchedOffByUser(previousState)
-    this.state.set(id, { enabled: !userOff, check: null, switchedOff: userOff })
     const cycle = this.cycleOf(entry)
     const check = cycle ? this.cycleCheck(cycle) : await this.verify(entry)
     if (check.ok) {
@@ -1033,7 +1248,7 @@ export class PluginManager implements Hooks {
         await this.resume()
       }
       if (backup) rmSync(backup, { recursive: true, force: true })
-      return result(true, previousVersion)
+      return entry.held ? result(false, previousVersion, HELD) : result(true, previousVersion)
     }
     if (!backup) {
       this.turnOff(entry, check)
@@ -1044,7 +1259,7 @@ export class PluginManager implements Hooks {
     const error = check.error ?? 'It failed its checks'
     rmSync(target, { recursive: true, force: true })
     moveDir(backup, target)
-    if (previousState) this.state.set(id, previousState)
+    if (previousState) this.state.set(id, { agreed: undefined, ...previousState })
     else this.state.forget(id)
     const restored = this.adopt(id, target)
     if (previousState?.enabled !== false) await this.load(restored, 'reload')
@@ -1070,7 +1285,8 @@ export class PluginManager implements Hooks {
     const m = entry.plugin?.manifest
     const enabled = this.isOn(entry.id) && !entry.problem
     const waiting = this.isWaiting(entry)
-    const status: PluginStatus = entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : waiting ? 'waiting' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
+    const blocked = this.blockedCheck(entry)
+    const status: PluginStatus = blocked ? 'blocked' : entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : entry.held && enabled ? 'unconfirmed' : waiting ? 'waiting' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
     return {
       id: entry.id,
       name: m?.name ?? entry.id,
@@ -1078,11 +1294,12 @@ export class PluginManager implements Hooks {
       author: m?.author ?? '',
       description: m?.description ?? entry.problem ?? '',
       icon: m?.icon ? iconAddress(join(entry.dir, m.icon)) : null,
+      api: m?.api ?? 0,
       extends: m?.extends ?? [],
       permissions: m?.permissions ?? [],
       enabled,
       status,
-      check: entry.check,
+      check: blocked ?? entry.check,
       runtimeErrors: entry.runtimeErrors,
       mcpTools: m?.mcpTools.map((t) => t.name) ?? [],
       importFormats: m?.importFormats ?? [],

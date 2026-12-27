@@ -117,10 +117,10 @@ describe('SpaceLookFields', () => {
   it('shows the color and pattern to fall back on while the plug-in is off, and lets go of it when they are chosen', async () => {
     await show(STARS, [])
     expect(chosen()).toEqual(['Lilac', 'Rings'])
-    expect(host.textContent).toContain('a plug-in that is off')
+    expect(host.textContent).toContain('which is not on here')
     await click(radio('Lilac'))
     expect(onChange).toHaveBeenLastCalledWith({ color: 'lilac', pattern: 'rings' })
-    expect(host.textContent).not.toContain('a plug-in that is off')
+    expect(host.textContent).not.toContain('which is not on here')
   })
 })
 
@@ -138,8 +138,8 @@ it('gives a space the background of a plug-in in its settings, and the one of th
       root.render(
         <SpaceBackgroundsContext.Provider value={PAPERS}>
           <SpaceSettingsDialog
-            open name="Art" space={shown} defaults={startWith} cards={0} due={0} favorite={false} onChange={onChange} onFavorite={nothing}
-            onStudy={nothing} onGraph={nothing} onForget={nothing} onUnspace={nothing} onDelete={nothing} onClose={nothing}
+            open path="Art" name="Art" space={shown} defaults={startWith} cards={0} due={0} favorite={false} notify={nothing} onChange={onChange} onFavorite={nothing}
+            onStudy={nothing} onGraph={nothing} onForget={nothing} onUnspace={nothing} onDelete={nothing} onSyncSettings={nothing} onShowSharedDeck={nothing} onClose={nothing}
           />
         </SpaceBackgroundsContext.Provider>
       )
