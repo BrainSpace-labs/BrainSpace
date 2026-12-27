@@ -2,10 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ALLOWED, hostHandler, PLUGIN_NOTE_BYTES, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
+import { CHANNEL_PERMISSIONS, hostHandler, PLUGIN_NOTE_BYTES, PLUGIN_READABLE_SETTINGS, type HostContext, type HostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
 import { MemorySecrets } from '../secrets'
 import { DEFAULT_CARD_TYPE_SETTINGS } from '../../shared/cardTypes'
+import type { Permission } from '../../shared/plugins'
 import { Notes } from '../notes'
 import { Store } from '../db'
 import { Service } from '../service'
@@ -28,6 +29,8 @@ beforeEach(() => {
     return value
   }
   ctx = {
+    api: 1,
+    permissions: [],
     handlers: () => ({
       'settings:get': answer('settings:get', {
         cardTypes: cardTypeSettings,
@@ -55,14 +58,108 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('the allowlist', () => {
+  it('offers exactly the channels api 1 always had, each with the permission api 2 needs for it', () => {
+    expect(Object.keys(CHANNEL_PERMISSIONS).sort()).toEqual(
+      [
+        'decks:list', 'decks:recent', 'decks:create', 'decks:rename', 'decks:move', 'decks:setLook', 'decks:getOptions', 'decks:setOptions', 'decks:delete', 'decks:forget',
+        'cards:add', 'cards:update', 'cards:delete', 'cards:suspend', 'cards:reset', 'cards:move', 'cards:search', 'cards:get', 'cards:intervals', 'cards:setVariants', 'cards:addVariants',
+        'study:session', 'study:answer', 'study:undo', 'stats:get', 'stats:heatmap', 'undo:change', 'settings:get',
+        'notes:read', 'notes:tree', 'notes:search', 'notes:backlinks', 'notes:write', 'notes:createNote', 'notes:createFolder'
+      ].sort()
+    )
+    expect(Object.values(CHANNEL_PERMISSIONS).filter((permission) => permission !== null)).toHaveLength(34)
+  })
+
   it('offers only channels the app has, so a call never fails with "The app does not have"', () => {
     const store = new Store(join(dir, 'allowlist.db'))
     const have = Object.keys(serviceHandlers(new Service(store), { notify: () => {} } as never))
     store.close()
-    const names = [...ALLOWED.source.matchAll(/(\w+):\(([^)]*)\)/g)].flatMap(([, group, list]) => list.split('|').map((name) => `${group}:${name}`))
-    const offered = [...names, 'undo:change', 'settings:get'].filter((channel) => !channel.startsWith('notes:'))
+    const offered = Object.keys(CHANNEL_PERMISSIONS).filter((channel) => !channel.startsWith('notes:'))
     expect(offered.length).toBeGreaterThan(20)
     expect(offered.filter((channel) => !have.includes(channel))).toEqual([])
+  })
+})
+
+describe('permissions of api 2', () => {
+  const stubs = Object.fromEntries(Object.keys(CHANNEL_PERMISSIONS).map((channel) => [channel, (..._args: unknown[]) => (channel === 'settings:get' ? {} : 'done')]))
+  const calls: string[] = []
+  const withPermissions = (permissions: Permission[], api = 2): HostHandler => {
+    calls.length = 0
+    return hostHandler('demo', {
+      ...ctx,
+      api,
+      permissions,
+      handlers: () => Object.fromEntries(Object.entries(stubs).map(([channel, run]) => [channel, (...a: unknown[]) => (calls.push(channel), run(...a))]))
+    })
+  }
+
+  it.each<[Permission, string, string, unknown[]]>([
+    ['cards.read', 'cards:get', 'invoke', ['cards:get', 1]],
+    ['cards.write', 'cards:add', 'invoke', ['cards:add', { front: 'a' }]],
+    ['cards.delete', 'cards:delete', 'invoke', ['cards:delete', 1]],
+    ['notes.read', 'notes:read', 'invoke', ['notes:read', 'Week.md']],
+    ['notes.write', 'notes:write', 'invoke', ['notes:write', 'Week.md', 'text']],
+    ['mcp', 'mcp', 'mcp', []]
+  ])('refuses a call that needs %s without it, and allows it with it', async (permission, call, name, args) => {
+    await expect(withPermissions([])(name, args)).rejects.toThrow(`The plug-in needs the permission “${permission}” in plugin.json to call ${call}`)
+    expect(calls).toEqual([])
+    expect(await withPermissions([permission])(name, args)).toBeTruthy()
+    expect(calls).toEqual(name === 'invoke' ? [call] : [])
+  })
+
+  it('gives each permission only its own channels, so cards.write does not allow cards.read', async () => {
+    await expect(withPermissions(['cards.write'])('invoke', ['decks:list'])).rejects.toThrow('“cards.read”')
+    await expect(withPermissions(['cards.read'])('invoke', ['decks:forget', 1])).rejects.toThrow('“cards.write”')
+    await expect(withPermissions(['cards.write', 'cards.read'])('invoke', ['decks:delete', 1])).rejects.toThrow('“cards.delete”')
+    await expect(withPermissions(['notes.read'])('invoke', ['notes:createFolder', '', 'Plans'])).rejects.toThrow('“notes.write”')
+    expect(calls).toEqual([])
+  })
+
+  it('lets every api 2 plug-in read its settings, and needs no permission for that', async () => {
+    expect(await withPermissions([])('invoke', ['settings:get'])).toEqual({})
+  })
+
+  it('takes back only what the script itself changed', async () => {
+    const service = new Service(new Store(join(dir, 'undo.db')))
+    const deck = service.createDeck('Biology', null)
+    const card = service.addCard({ deckId: deck.id, front: 'a', back: 'b', tags: '' })
+    ctx.handlers = () => serviceHandlers(service, { notify: () => {} } as never)
+    const script = hostHandler('demo', { ...ctx, api: 2, permissions: ['cards.write'] })
+    const foreign = service.setSuspended([card.id], true)
+    const own = (await script('invoke', ['cards:suspend', [], true])) as number
+    for (const token of [foreign, own + 1, String(own)]) await expect(script('invoke', ['undo:change', token]), String(token)).rejects.toThrow('only its own changes')
+    expect(service.getCard(card.id).suspended).toBe(true)
+    expect(await script('invoke', ['undo:change', own])).toEqual({ relocated: 0 })
+    expect(await host('invoke', ['undo:change', foreign])).toEqual({ relocated: 0 })
+    expect(service.getCard(card.id).suspended).toBe(false)
+  })
+
+  it('returns the card types of a card only to a script that may read cards', async () => {
+    const service = new Service(new Store(join(dir, 'variants.db')))
+    const deck = service.createDeck('Biology', null)
+    const card = service.addCard({ deckId: deck.id, front: 'a', back: 'b', tags: '' })
+    const all = service.addCardVariants(card.id, [{ type: 'typed', question: 'Secret?', answer: 'Yes' }])
+    ctx.handlers = () => serviceHandlers(service, { notify: () => {} } as never)
+    const addNone = (api: number, permissions: Permission[], id = card.id): Promise<unknown> => hostHandler('demo', { ...ctx, api, permissions })('invoke', ['cards:addVariants', id, []])
+    expect(all).toHaveLength(1)
+    expect(await addNone(2, ['cards.write'])).toEqual([])
+    expect(await addNone(2, ['cards.write'], card.id + 1)).toBeNull()
+    expect(await addNone(2, ['cards.write', 'cards.read'])).toEqual(all)
+    expect(await addNone(1, [])).toEqual(all)
+  })
+
+  it('keeps the other host calls open, since the permissions cover calls to the app', async () => {
+    expect(await withPermissions([])('paths', [])).toEqual({ data: join(dir, 'plugin-data', 'demo'), media: join(dir, 'media') })
+  })
+})
+
+describe('permissions of api 1', () => {
+  it('lets a plug-in call every channel without declaring permissions, as before', async () => {
+    ctx.handlers = () => ({ 'cards:delete': () => 'deleted', 'notes:createFolder': () => 'Plans', 'decks:delete': () => 'gone' })
+    expect(await host('invoke', ['cards:delete', 1])).toBe('deleted')
+    expect(await host('invoke', ['decks:delete', 1])).toBe('gone')
+    expect(await host('invoke', ['notes:createFolder', '', 'Plans'])).toBe('Plans')
+    expect(await host('mcp', [])).toEqual({ url: 'http://127.0.0.1:1/mcp', token: 'internal' })
   })
 })
 
@@ -73,7 +170,7 @@ describe('hostHandler', () => {
   })
 
   it('refuses channels outside the allowlist without calling them', async () => {
-    for (const channel of ['settings:set', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
+    for (const channel of ['settings:set', 'plugin:setDeveloperMode', 'plugin:install', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
       await expect(host('invoke', [channel])).rejects.toThrow('A plug-in may not call')
     }
     expect(calls).toEqual([])

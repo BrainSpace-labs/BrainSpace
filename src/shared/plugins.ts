@@ -5,7 +5,7 @@ import { parseBackgrounds, type PluginBackground } from './pluginBackgrounds'
 import { parseThemes, type PluginTheme } from './pluginThemes'
 
 /** The version of the plug-in interface a plug-in is written for. */
-export const PLUGIN_API = 1
+export const PLUGIN_API = 2
 
 /** Where a plug-in can hook in, with what the manager says about it. */
 export const EXTENSION_POINTS = {
@@ -53,15 +53,69 @@ export type ExtensionPoint = keyof typeof EXTENSION_POINTS
 export const isExtensionPoint = (value: unknown): value is ExtensionPoint =>
   typeof value === 'string' && Object.hasOwn(EXTENSION_POINTS, value)
 
-/** What a plug-in says it does on the machine. These are declarations for the user to read, not limits: BrainSpace does not enforce or check them. */
+/** What a plug-in may do in BrainSpace (the enforced permissions, for calls of its script to the app) and what it says it does on the machine (not checked). */
 export const PERMISSIONS = {
+  'cards.read': 'Read your decks and cards',
+  'cards.write': 'Change your decks and cards',
+  'cards.delete': 'Delete your decks and cards',
+  'notes.read': 'Read your notes',
+  'notes.write': 'Write your notes, and create notes and folders',
+  mcp: 'Read, change and delete your data with BrainSpace’s tools (its internal MCP server)',
   cards: 'Says it reads and changes your decks and cards, and may read notes and write over their text',
   network: 'Says it connects to the internet',
   files: 'Says it reads and writes files on this computer',
   programs: 'Says it runs other programs on this computer'
 } as const
 
-export type Permission = keyof typeof PERMISSIONS
+const NET_PREFIX = 'net:'
+
+export type NetPermission = `${typeof NET_PREFIX}${string}`
+
+export type Permission = keyof typeof PERMISSIONS | NetPermission
+
+const HOST_LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+const NET_HOST = new RegExp(`^(?:${HOST_LABEL}\\.)+(?=[a-z])${HOST_LABEL}$`)
+const LOCAL_NAME = /\.(localhost|local|internal)$/
+const MAX_HOST = 253
+
+export const isNetHost = (host: string): boolean => host.length <= MAX_HOST && NET_HOST.test(host) && !LOCAL_NAME.test(host)
+
+export const netPermission = (host: string): NetPermission => `${NET_PREFIX}${host}`
+
+const isNetPermission = (permission: string): permission is NetPermission => permission.startsWith(NET_PREFIX)
+
+export const permissionLabel = (permission: Permission): string =>
+  isNetPermission(permission) ? `Connect to ${permission.slice(NET_PREFIX.length)}` : PERMISSIONS[permission]
+
+export const ENFORCED_PERMISSIONS = ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'mcp'] as const
+
+export type EnforcedPermission = (typeof ENFORCED_PERMISSIONS)[number]
+
+export const isEnforcedPermission = (permission: Permission): permission is EnforcedPermission | NetPermission =>
+  isNetPermission(permission) || (ENFORCED_PERMISSIONS as readonly Permission[]).includes(permission)
+
+export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
+  1: ['cards', 'network', 'files', 'programs'],
+  2: [...ENFORCED_PERMISSIONS, 'network', 'files', 'programs']
+}
+
+export interface PluginAccess {
+  api: number
+  permissions: readonly Permission[]
+  hasUi: boolean
+  hasBackend: boolean
+}
+
+export const hasFullAccess = ({ api, hasUi, hasBackend }: Omit<PluginAccess, 'permissions'>): boolean => hasUi || (api < 2 && hasBackend)
+
+export function grantedPermissions(plugin: PluginAccess): Permission[] {
+  if (plugin.api < 2 && hasFullAccess(plugin)) return [...ENFORCED_PERMISSIONS, ...plugin.permissions]
+  return plugin.permissions.filter((permission) => plugin.hasBackend || !isEnforcedPermission(permission))
+}
+
+export function runsInSandbox(api: number, hasScript: boolean, permissions: readonly Permission[]): boolean {
+  return hasScript && api >= 2 && permissions.every(isEnforcedPermission)
+}
 
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
 export interface McpToolSpec {
@@ -255,8 +309,18 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
     return point
   })
-  const permissions = list(m.permissions, 'permissions').map((p) => {
+  const permissions = list(m.permissions, 'permissions').map((p): Permission => {
+    if (typeof p === 'string' && isNetPermission(p)) {
+      if (api < 2) throw new Error(`plugin.json: the permission “${p}” needs api 2`)
+      if (!isNetHost(p.slice(NET_PREFIX.length))) {
+        throw new Error(`plugin.json: the permission “${p}” must name one host on the internet, in lower case and without a wildcard, port or path, like net:api.example.com (no IP address, localhost, .local or .internal)`)
+      }
+      return p
+    }
     if (typeof p !== 'string' || !Object.hasOwn(PERMISSIONS, p)) throw new Error(`plugin.json: unknown permission “${String(p)}”`)
+    if (!PERMISSIONS_BY_API[api].includes(p as Permission)) {
+      throw new Error(`plugin.json: the permission “${p}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`)
+    }
     return p as Permission
   })
 
@@ -448,7 +512,7 @@ export const CHECK_STEP_LABELS: Record<CheckStepName, string> = {
 }
 
 /** Where a plug-in is: the manager's status column. */
-export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting'
+export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting' | 'unconfirmed'
 
 /** What the window knows about an installed plug-in. */
 export interface PluginInfo {
@@ -457,6 +521,7 @@ export interface PluginInfo {
   version: string
   author: string
   description: string
+  api: number
   /** The plug-in's `icon` as a `data:` address, or null when it has none or the file cannot be shown. */
   icon: string | null
   extends: ExtensionPoint[]
@@ -652,6 +717,7 @@ export interface InstallPreview {
   version: string
   author: string
   description: string
+  api: number
   permissions: Permission[]
   extends: ExtensionPoint[]
   hasBackend: boolean
@@ -660,6 +726,9 @@ export interface InstallPreview {
   installed: { version: string; permissions: Permission[] } | null
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
+  newFullAccess: boolean
+  newProgram: boolean
+  inPlace?: boolean
 }
 
 export interface OfferedPluginBlock {
