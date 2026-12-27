@@ -65,6 +65,7 @@ Window module rules (`src/ui.tsx`):
 - Follow `AGENTS.md`: CSS modules, shadcn components via `@/components/shadcn/...`, `lucide-react` icons, colors from
   the CSS variables only, no code comments.
 - Use `api.calls` for what the app offers, not `api.app`: that is the app's internal, unversioned and outdated API.
+  `api.calls` is missing in BrainSpace 0.5.0 and older, so set `minAppVersion` to `0.5.1` in `plugin.json`.
 - Import only the app modules you need; each one is bundled into `ui.js`.
 - If the module starts timers or adds its own listeners, export `deactivate()` too and stop them there.
 

@@ -558,8 +558,9 @@ trust. These are the facts behind that sentence.
   and `programs` are what the plug-in says it does: BrainSpace shows them before installing. Declaring any one of them
   takes the script out of the sandbox, and nothing stops it from doing more. A plug-in with api 1 has full access to
   the app's data, and none of its permissions is checked. The window module is not covered yet: it gets the whole
-  `api.app` whatever its api, until it runs in a frame (#118). `plugin.call` can reach what a required plug-in exports, even if that plug-in
-  has more permissions.
+  `api.app` whatever its api, until it runs in a frame (#118). `api.calls` does not check permissions either: an api 2
+  plug-in without `cards.write` can still call `api.calls.answer` from its window module. `plugin.call` can reach
+  what a required plug-in exports, even if that plug-in has more permissions.
 - **The checks do not find malicious plug-ins**, only plug-ins that crash, hang or break core features (section
   1.3). A plug-in can recognize the scratch copy.
 - **A script outside the sandbox can change its own files and other plug-ins'**, since all of them are ordinary files in
@@ -690,8 +691,9 @@ Each permission stands alone: for
 example `cards.write` does not allow reading. An `api: 1` plug-in declares `cards`, `network`, `files` or `programs`.
 `cards` means full access to the decks, cards and notes; nothing is checked, and the plug-in may call every channel of
 4.5. A name of the other api is refused when the manifest is read. The window module (`ui`) is not covered yet: it gets
-the whole `api.app` whatever the api, until it runs in a frame (#118). `plugin.call` can reach what a required plug-in
-exports, even if that plug-in has more permissions.
+the whole `api.app` whatever the api, until it runs in a frame (#118). `api.calls` does not check permissions either: an
+`api: 2` plug-in without `cards.write` can still call `api.calls.answer` from its window module. `plugin.call` can reach
+what a required plug-in exports, even if that plug-in has more permissions.
 
 ### 4.3 The extension points and what each one needs
 
@@ -742,7 +744,8 @@ It is missing in BrainSpace 0.4.0 and older.
 | `openFolder(path)` | the folder, or the space when the folder is one |
 
 They are missing in BrainSpace 0.4.1 and older, so check for them (`host.openPdf?.(path)`). To put a file there first, use
-`api.calls.saveNoteFile(folder, name, blob)`, which resolves with its path.
+`api.calls.saveNoteFile(folder, name, blob)`, which resolves with its path. `api.calls` is missing in BrainSpace 0.5.0 and
+older, so set `minAppVersion` to `0.5.1`.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -1046,7 +1049,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   calls, below), `app` (the app's API, `window.api`: outdated, internal, unversioned, see 4.2), `settings.all()` and
   `settings.set()` (the visible settings), `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
 - `api.calls` is the way to reach the app. Each call takes plain arguments and answers with plain data (a `Blob` and a
-  `Uint8Array` too), so the same calls can later go over a message bridge:
+  `Uint8Array` too), so the same calls can later go over a message bridge. It is missing in BrainSpace 0.5.0 and older,
+  so set `minAppVersion` to `0.5.1` in the manifest. The calls do not check the plug-in's permissions (section 2):
   - `mediaBase()`: the address the app serves card images and media from.
   - `study(deckId)`: the study session of a deck, as the study page gets it; `answer(cardId, rating, takenMs)` answers a
     card with rating 1 (Again) to 4 (Easy), `takenMs` being the time it took to answer.
@@ -1054,7 +1058,13 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   - `setDeckLook(deckId, { icon, cover, description })`, `saveImage(name, data)` (returns the name to use in the look),
     `moveDeckToFolder(deckId, folder)` (`null` for no folder).
   - `noteTree()`, `saveNoteFile(folder, name, file)`, `saveNoteImage(path, mediaType, base64)` and `openNoteFile(path)`
-    work with the notes folder.
+    work with the notes folder. The `path` of `saveNoteImage` is the note the image belongs to: the image is saved in
+    `attachments` beside that note, and the answer is its path relative to the note's folder.
+  - `openNoteFile(path)` opens the file in the system's app for it, unlike `host.openNote` and `host.openPdf`, which open
+    it in BrainSpace. It opens only these types, by the last extension of the name: `pdf`, `docx`, `xlsx`, `pptx`,
+    `pages`, `numbers`, `key`, `txt`, `md`, `rtf`, `csv`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `heic`, `mp3`, `m4a`,
+    `wav`, `ogg`, `flac`, `mp4`, `m4v`, `mov`, `webm`, `mkv` and `avi`. Anything else is refused with an error, such as
+    programs, scripts, web pages, SVG images, files that can hold macros (also `doc`, `xls`, `ppt` and `odt`) and folders.
   - `openExternal(url)` opens an `http:` or `https:` address in the system's browser. Any other address
     (`file:`, `mailto:`, `javascript:`, text that is not an address) is refused with an error.
   - `spaces()`: the spaces by folder path, each with its groups and their modules. A module has its `kind`, and for a
@@ -1067,10 +1077,12 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     shows, so an edit made in that window while a plug-in changes the calendar can take the plug-in's change out again.
   - The app's settings as a whole are not given: `spaces()` and `calendarEntries()` give only their parts.
 - **Changing the calls.** Adding a call, or an optional argument, is fine at any time. Removing a call, or changing what
-  it takes or answers, needs a higher `api` number. The app keeps the old calls for the plug-ins that use `api: 1`.
+  it takes or answers, needs a higher `api` number. The app keeps the old calls for the plug-ins that use the
+  lower number, `api: 1` and `api: 2` today.
 - A module may also export `deactivate()`. It is called when the plug-in is unloaded or reloaded, or fails to load,
-  so that it can stop timers and remove listeners it added itself. After that, `api.on` and `api.register` calls of
-  that instance are ignored.
+  so that it can stop timers and remove listeners it added itself. From then on, `api.on` and `api.register` calls of
+  that instance are ignored, and every call of `api.calls` is refused with an error. This already holds inside
+  `deactivate()`, so a last call from there does not reach the app.
 - `activate` may return a value (or a promise of one) for the plug-ins that require this one; they get it with
   `await api.require('<id>')` (1.9). `activate` must finish within 10 seconds.
 - Built as one script (IIFE `BrainSpacePlugin`). `react`, `react/jsx-runtime` and `react-dom` come from the app, so
