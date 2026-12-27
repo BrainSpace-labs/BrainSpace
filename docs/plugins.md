@@ -35,7 +35,7 @@ check result, a crash marker, what the user agreed to (1.6) and the developer mo
   lets it register pages, navigation entries, panels, dashboard blocks, deck actions, deck menu items, card menu
   items, editor toolbar tools, notes editor tools, card renderers, card types, graph views, statistics blocks,
   settings sections and the actions of its menu items, call its script, listen to its script's events, get what the window module of a required plug-in returned,
-  and use the app's API.
+  offer services to other plug-ins and call theirs (1.9), and use the app's API.
 
 What a script may ask of the app (`backend.host(...)`, `src/main/pluginHostApi.ts`): the app's own card, deck, study,
 stats and notes API (an allowlist of channels; notes can be read, written and created, never deleted), its own
@@ -286,6 +286,8 @@ A plug-in can build on another. The manifest says so with two lists: `requires` 
   `api.services.provide({ kind, id, title, info?, run(input, call) })`. Any plug-in finds the services of a kind with
   `api.services.list(kind)` and calls one with `api.services.call({ pluginId, kind, id }, input, options)`.
   The options are `signal`, `onPart` and `onAsk`. `api.services.onChanged(listener)` is told when services change.
+  `list` returns a new copy each time, so do not pass it to React's `useSyncExternalStore`, which would render without
+  end: keep the list in state and read it again in `onChanged`.
   BrainSpace 0.5.0 and older do not know `service` and have no `api.services`: they refuse the plug-in that offers, but
   install the one that only calls, which then fails. Both should set `"minAppVersion": "0.5.1"`.
 - **Several providers:** the provider chooses `kind`, `id` and `title`, so two plug-ins can use the same ones; only
@@ -1110,8 +1112,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   `window.api`: internal, unversioned, see 4.2), `settings.all()` and `settings.set()` (the visible settings),
   `fileUrl`, `uploadUrl`, `register`, `services` (1.9), `require`, `id` and `version`.
 - A module may also export `deactivate()`. It is called when the plug-in is unloaded or reloaded, or fails to load,
-  so that it can stop timers and remove listeners it added itself. After that, `api.on` and `api.register` calls of
-  that instance are ignored.
+  so that it can stop timers and remove listeners it added itself. From then on, also inside
+  `deactivate()`, `api.on`, `api.register`, `api.services.provide` and `api.services.onChanged` calls of that instance
+  are ignored, and `api.services.call` rejects.
 - `activate` may return a value (or a promise of one) for the plug-ins that require this one; they get it with
   `await api.require('<id>')` (1.9). `activate` must finish within 10 seconds.
 - Built as one script (IIFE `BrainSpacePlugin`). `react`, `react/jsx-runtime` and `react-dom` come from the app, so
