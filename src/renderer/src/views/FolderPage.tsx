@@ -55,6 +55,7 @@ export function FolderPage({
   onSearch = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
+  onOpenPlugins,
   reloadDecks = () => Promise.resolve(),
   onMoved = () => {},
   onImported = () => {},
@@ -98,6 +99,7 @@ export function FolderPage({
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Opens the card graph of these decks. */
   onGraph?: (deckIds: number[]) => void
+  onOpenPlugins?: () => void
   /** Reads the decks again, after cards changed. */
   reloadDecks?: () => Promise<void>
   /** A note, file or folder got a new path. */
@@ -252,6 +254,7 @@ export function FolderPage({
           onStudyDeck={onStudy}
           onStudyFolder={onStudyFolder}
           onGraph={onGraph}
+          onOpenPlugins={onOpenPlugins}
           onCardsChanged={() => void reloadDecks()}
           onMoved={onMoved}
           onImported={onImported}
