@@ -24,8 +24,8 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
   do in BrainSpace, what it says it does, and that BrainSpace has not checked it. Read it, and install the plug-in only
   if you trust where it comes from.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
-  version says it does that the old one did not. If the new version fails its checks, the old version is put back
-  and the manager says so.
+  version can do in BrainSpace, or says it does, that the old one could not or did not say. If the new version fails
+  its checks, the old version is put back and the manager says so.
 - **Uninstall…** removes a plug-in. Tick **Also delete its data** to remove its settings and files too; without it
   they are kept in case you install the plug-in again. Your decks and cards are never removed with a plug-in.
 
