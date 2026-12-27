@@ -244,6 +244,9 @@ const list = (v: unknown, what: string): unknown[] => {
   return v
 }
 
+/** What an unpacked plug-in may take: the Meaning plug-in with its libraries is about 200 MB. */
+export const MAX_PLUGIN_BYTES = 600_000_000
+
 export const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 const NAME = /^[a-z][a-z0-9_]{0,39}$/
 const EXPORT_NAME = /^[a-zA-Z][\w.-]{0,63}$/

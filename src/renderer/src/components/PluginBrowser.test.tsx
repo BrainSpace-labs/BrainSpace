@@ -92,6 +92,12 @@ it('offers an update only for an older installed version', async () => {
   expect(host.querySelector('section[aria-label="Atlas"]')!.textContent).toContain('Installed')
 })
 
+it('shows how large the download is', async () => {
+  api.pluginRegistry.mockResolvedValue([{ ...voice, size: 200 * 1024 * 1024 }])
+  await show()
+  expect(host.textContent).toContain('1.2.0 · 200.0 MB')
+})
+
 it('names the web hosts a plug-in connects to', async () => {
   api.pluginRegistry.mockResolvedValue([{ ...voice, permissions: ['net:api.example.com'] }])
   await show()

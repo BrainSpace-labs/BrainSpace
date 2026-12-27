@@ -76,6 +76,12 @@ describe('listing', () => {
     expect(await reason({ api: 1, permissions: ['cards.read'] })).toContain('“cards.read” is not part of api 1')
   })
 
+  it('does not offer a release that is larger than a plug-in may be', async () => {
+    const sized = async (size: number): Promise<string | null> => (await registry(index(withRelease({ size }))).list())[0].unavailable
+    expect(await sized(600_000_000)).toBeNull()
+    expect(await sized(600_000_001)).toBe('It is too large to install.')
+  })
+
   it('offers the newest older release that fits when the latest one does not', async () => {
     const versions = {
       '2.0.0': { ...release, api: 99 },

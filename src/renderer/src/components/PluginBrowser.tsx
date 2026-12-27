@@ -6,6 +6,7 @@ import { isNewer } from '../../../shared/version'
 import styles from '../css/PluginBrowser.module.css'
 import { useRun } from '../hooks'
 import { errorMessage, type Notify } from '../util'
+import { formatSize } from './DeckFileDialogs'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Badge } from './shadcn/badge'
 import { Button } from './shadcn/button'
@@ -93,7 +94,10 @@ function RegistryRow({ plugin, installedVersion, downloading, disabled, onDownlo
       <div className={styles.head}>
         <div className={styles.title}>
           <h2 className={styles.name}>
-            {plugin.name} <span className={styles.version}>{plugin.version}</span>
+            {plugin.name}{' '}
+            <span className={styles.version}>
+              {plugin.version} · {formatSize(plugin.size)}
+            </span>
           </h2>
           {plugin.author && <span className={styles.author}>by {plugin.author}</span>}
         </div>

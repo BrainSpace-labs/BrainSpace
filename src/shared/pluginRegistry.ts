@@ -1,4 +1,4 @@
-import { appTooOld, isExtensionPoint, isKnownPermission, permissionProblem, PLUGIN_API, PLUGIN_ID, type ExtensionPoint, type Permission } from './plugins'
+import { appTooOld, isExtensionPoint, isKnownPermission, MAX_PLUGIN_BYTES, permissionProblem, PLUGIN_API, PLUGIN_ID, type ExtensionPoint, type Permission } from './plugins'
 import { compareVersions, isNewer, parseVersion } from './version'
 
 export const REGISTRY_SCHEMA = 2
@@ -42,6 +42,7 @@ function unavailableReason(release: Record<string, unknown>, api: number, appVer
   const minAppVersion = isText(release.minAppVersion) ? release.minAppVersion : undefined
   if (appTooOld(minAppVersion, appVersion)) return `Needs BrainSpace ${minAppVersion} or newer. This is ${appVersion}.`
   if (api > PLUGIN_API) return 'Needs a newer version of BrainSpace.'
+  if ((release.size as number) > MAX_PLUGIN_BYTES) return 'It is too large to install.'
   const point = texts(release.extends).find((value) => !isExtensionPoint(value))
   if (point) return `Needs a newer version of BrainSpace. This one does not know the extension point “${point}”.`
   const permissions = texts(release.permissions)
