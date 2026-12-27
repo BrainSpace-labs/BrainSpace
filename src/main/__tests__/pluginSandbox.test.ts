@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -161,6 +162,20 @@ describe('the limits of the sandbox', () => {
     const p = run({ code: serving(`bad: () => { ${code} }`) })
     await recovers(p, p.call('bad'), TOO_MUCH)
   })
+
+  it.each([
+    ['an endless loop', 'for (;;);', 'SIGKILL'],
+    ['an error', "throw new Error('broken')", 1]
+  ])('ends the process after %s, also when nobody reads its log', async (_what, code, how) => {
+    const { dir: folder } = write({ code: `for (let i = 0; i < 3000; i++) console.log('x'.repeat(1000))\n${code}` })
+    const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'pluginSandbox.ts'), join(folder, 'main.mjs')], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const ended = new Promise((resolve) => child.once('exit', (exitCode, signal) => resolve(signal ?? exitCode)))
+    try {
+      expect(await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 8000, 'still running'))])).toBe(how)
+    } finally {
+      child.kill('SIGKILL')
+    }
+  }, 12_000)
 
   it('ends a script that is sent more than fits into its memory', async () => {
     const p = run({ code: serving('size: (text) => text.length') })
