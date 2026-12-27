@@ -25,7 +25,8 @@ export function InstallPluginDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
-  const { installed, newPermissions } = preview
+  const { installed, newPermissions, newFullAccess } = preview
+  const added = [...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => PERMISSIONS[p] ?? p)]
 
   const cancel = (): void => {
     if (busy) return
@@ -84,8 +85,8 @@ export function InstallPluginDialog({
             </div>
             <PluginPermissions api={preview.api} permissions={preview.permissions} hasUi={preview.hasUi} hasBackend={preview.hasBackend} />
           </div>
-          {installed && newPermissions.length > 0 && (
-            <p className={styles.newlyDeclared}>Newly declared: {newPermissions.map((p) => PERMISSIONS[p] ?? p).join('; ')}</p>
+          {installed && added.length > 0 && (
+            <p className={styles.newlyDeclared}>New in this version: {added.join('; ')}</p>
           )}
         </div>
       </div>

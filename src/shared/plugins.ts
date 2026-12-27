@@ -80,8 +80,18 @@ export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
   2: [...ENFORCED_PERMISSIONS, 'network', 'files', 'programs']
 }
 
-export function grantedPermissions(api: number, permissions: readonly Permission[]): Permission[] {
-  return api === 1 ? [...ENFORCED_PERMISSIONS, ...permissions] : [...permissions]
+export interface PluginAccess {
+  api: number
+  permissions: readonly Permission[]
+  hasUi: boolean
+  hasBackend: boolean
+}
+
+export const hasFullAccess = ({ api, hasUi, hasBackend }: Omit<PluginAccess, 'permissions'>): boolean => hasUi || (api < 2 && hasBackend)
+
+export function grantedPermissions(plugin: PluginAccess): Permission[] {
+  if (plugin.api < 2 && hasFullAccess(plugin)) return [...ENFORCED_PERMISSIONS, ...plugin.permissions]
+  return plugin.permissions.filter((permission) => plugin.hasBackend || !isEnforcedPermission(permission))
 }
 
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
@@ -686,4 +696,5 @@ export interface InstallPreview {
   installed: { version: string; permissions: Permission[] } | null
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
+  newFullAccess: boolean
 }

@@ -133,10 +133,11 @@ Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:in
    author, description, a warning that a plug-in is a program that can do anything the user can do and should only be
    installed from someone they trust, what it hooks into, what it can do in BrainSpace (its enforced permissions, 4.2),
    what it **declares** that it does on the computer (not checked), and that BrainSpace has not checked it. For an
-   update, the permissions the new version has and the old one did not are shown as newly declared. An api 1 version
-   counts as having all the enforced permissions, since it has full access to the app's data, so an update from api 1
-   to api 2 does not list them as new. Nothing of the plug-in has run at this point. If the user cancels,
-   `plugin:discardStaged(token)` removes the staging folder.
+   update, what the new version can do and the old one could not is shown as new: its permissions, and full access to
+   the app's data when it gains a window module or a script that is not checked. An api 1 version with a script or a
+   window module counts as having all the enforced permissions, so an update from there to api 2 does not list them.
+   Nothing of the plug-in has run at this point. If the user cancels, `plugin:discardStaged(token)` removes the staging
+   folder.
 2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
 
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
