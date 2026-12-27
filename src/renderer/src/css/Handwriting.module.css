@@ -1,0 +1,39 @@
+.handwriting { container-type: inline-size; display: grid; gap: 0.9333rem; justify-items: center; width: 100%; }
+.task { display: grid; gap: 0.1333rem; justify-items: center; font-weight: 600; }
+.count { color: var(--muted); font-size: 0.85rem; font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.sheet { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1.0667rem; width: 100%; }
+.boxes { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; max-width: 100%; }
+.large { --box: 15rem; }
+.medium { --box: 11rem; }
+.small { --box: 8.6667rem; }
+.box {
+  display: block; width: calc(var(--box) * var(--ratio)); min-width: 0; max-width: 100%; aspect-ratio: var(--ratio);
+  border: 1px solid var(--muted); border-radius: 0.2667rem;
+  background: var(--surface); user-select: none; -webkit-user-select: none;
+}
+@container (max-width: 30rem) {
+  .medium { --box: 8.6667rem; }
+  .modelBoxes { --box: 6.6667rem; }
+  .modelBoxes.small { --box: 4rem; }
+}
+.drawable { cursor: crosshair; touch-action: none; }
+.grid line { stroke: var(--muted); stroke-width: 0.5; stroke-dasharray: 2.5 2.5; opacity: 0.55; }
+
+.glyph { font-family: var(--ui-font); font-weight: 400; pointer-events: none; }
+.glyph:lang(zh) { font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'DFKai-SB', 'AR PL UKai CN', serif; }
+.glyph:lang(ja) { font-family: 'YuKyokasho', 'UD Digi Kyokasho N-R', 'Klee One', 'Klee', 'Hiragino Mincho ProN', serif; }
+.square { transform: translateY(0.36em); }
+.square:lang(zh) { transform: translateY(0.3em); }
+.model { fill: var(--text); }
+.clear { fill: var(--accent); opacity: 0.45; }
+.faint { fill: var(--accent); opacity: 0.2; }
+.ink path { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+
+.tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2667rem; }
+.next { min-width: 9rem; min-height: 2.9333rem; }
+
+.done { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
+.doneWord { display: inline-flex; border: 1px solid var(--border); border-radius: 0.2667rem; overflow: hidden; }
+.doneBox { display: block; width: calc(2.6667rem * var(--ratio)); aspect-ratio: var(--ratio); background: var(--surface); }
+.doneBox + .doneBox { border-left: 1px solid var(--border); }

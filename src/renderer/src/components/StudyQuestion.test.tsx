@@ -29,6 +29,7 @@ const show = (checked: boolean, text = TEXT): void =>
       <StudyQuestion
         shown={{ type: 'cloze', text, index: 0 }}
         front=""
+        back=""
         seed="1"
         checked={checked}
         onCheck={() => {}}

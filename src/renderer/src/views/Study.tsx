@@ -14,7 +14,7 @@ import { Button } from '../components/shadcn/button'
 import { CardTypeIcon } from '../components/CardTypeIcon'
 import { useCardTypeSettings } from '../components/CardTypeSettings'
 import type { CheckResult } from '../components/StudyQuestion'
-import { SUGGESTED_RATING, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
+import { SUGGESTED_RATING, asksBack, checkAnswer, plainText, type GivenAnswer, type TypedJudgement } from '../../../shared/cardTypes'
 import type { PluginCardTypeAnswer, PluginStudiedCard } from '../../../shared/pluginUi'
 import styles from '../css/CardTypes.module.css'
 import { changeCards } from '../data'
@@ -159,7 +159,7 @@ export function Study({
 
   const item = ended ? null : (session?.item ?? null)
   // reversed is studied like the basic card, front and back swapped; the other types are questions to answer
-  const reversed = item?.presentation.type === 'reversed'
+  const reversed = item !== null && asksBack(item.presentation, item.card.front)
   const shown =
     item && item.presentation.type !== 'basic' && item.presentation.type !== 'reversed' && item.presentation.type !== 'plugin' ? item.presentation : null
   const asked = item?.presentation.type === 'plugin' && failedAttempt !== attempt ? item.presentation : null
@@ -406,7 +406,7 @@ export function Study({
         {result?.feedback && <span className={styles.feedback}> · {result.feedback}</span>}
       </p>
       <hr />
-      <CardContent content={item.card.back} side="back" cardId={item.card.id} />
+      <CardContent content={solution} side="back" cardId={item.card.id} />
     </div>
   )
   return (
@@ -474,6 +474,8 @@ export function Study({
                     key={`${attempt}:${item.card.id}:${shown.type}:${shown.index}`}
                     shown={shown}
                     front={item.card.front}
+                    back={item.card.back}
+                    handwritingStart={item.handwritingStart}
                     seed={`${item.card.id}:${item.intervals.join()}`}
                     // while AI checks a typed answer, the answer stays hidden
                     checked={revealed && !judging}

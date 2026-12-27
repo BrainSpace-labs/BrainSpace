@@ -1,3 +1,4 @@
+import { MAX_HANDWRITING, handwritingLength } from './handwriting'
 import { CARD_TYPE_ID, PLUGIN_ID } from './plugins'
 import type { Rating } from './scheduler'
 
@@ -5,11 +6,11 @@ import type { Rating } from './scheduler'
 // other ways to ask the same knowledge. While studying, one of them is chosen at random. Variant fields are plain
 // text. No Electrobun or DOM here: the main process, the window, the MCP server and the tests share it.
 
-export type VariantType = 'choice' | 'trueFalse' | 'matching' | 'cloze' | 'ordering' | 'typed' | 'reversed'
+export type VariantType = 'choice' | 'trueFalse' | 'matching' | 'cloze' | 'ordering' | 'typed' | 'reversed' | 'handwriting'
 /** What an icon or a label can be for: the basic card, a built-in type, or any card type of a plug-in. */
 export type CardType = 'basic' | VariantType | 'plugin'
 
-export const VARIANT_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'cloze', 'ordering', 'typed', 'reversed']
+export const VARIANT_TYPES: readonly VariantType[] = ['choice', 'trueFalse', 'matching', 'cloze', 'ordering', 'typed', 'reversed', 'handwriting']
 
 export const TYPE_LABELS: Record<CardType, string> = {
   basic: 'Basic',
@@ -20,6 +21,7 @@ export const TYPE_LABELS: Record<CardType, string> = {
   ordering: 'Ordering',
   typed: 'Typed answer',
   reversed: 'Reversed',
+  handwriting: 'Handwriting',
   plugin: 'Plug-in'
 }
 
@@ -74,6 +76,12 @@ export interface ReversedVariant {
   type: 'reversed'
 }
 
+export interface HandwritingVariant {
+  type: 'handwriting'
+  question: string
+  text: string
+}
+
 /**
  * A card type of a plug-in (manifest `cardTypes`): `kind` is its id, `data` what the plug-in's own editor or import
  * made, JSON of at most 16 KB. It is kept when the plug-in is off or removed, but only asked while it is running.
@@ -85,7 +93,7 @@ export interface PluginVariant {
   data: unknown
 }
 
-export type BuiltinVariant = ChoiceVariant | TrueFalseVariant | MatchingVariant | ClozeVariant | OrderingVariant | TypedVariant | ReversedVariant
+export type BuiltinVariant = ChoiceVariant | TrueFalseVariant | MatchingVariant | ClozeVariant | OrderingVariant | TypedVariant | ReversedVariant | HandwritingVariant
 export type Variant = BuiltinVariant | PluginVariant
 
 export const MAX_PLUGIN_DATA_BYTES = 16 * 1024
@@ -114,7 +122,11 @@ export interface CardTypeSettings {
 export const CARD_TYPE_SETTING = 'cardTypes'
 
 /** The types the learner studies with, or all when none is chosen: what AI makes. */
-export const typesToGenerate = (enabled: readonly VariantType[]): VariantType[] => (enabled.length ? [...enabled] : [...VARIANT_TYPES])
+export function typesToGenerate(enabled: readonly VariantType[]): VariantType[] {
+  const suggestable = (types: readonly VariantType[]): VariantType[] => types.filter((t) => t !== 'handwriting')
+  const chosen = suggestable(enabled)
+  return chosen.length ? chosen : suggestable(VARIANT_TYPES)
+}
 
 export const DEFAULT_CARD_TYPE_SETTINGS: CardTypeSettings = {
   on: true,
@@ -182,7 +194,8 @@ const TYPE_ALIASES: Record<string, VariantType> = {
   cloze: 'cloze', gap: 'cloze', gaps: 'cloze', fillin: 'cloze', fillintheblank: 'cloze',
   ordering: 'ordering', order: 'ordering', sequence: 'ordering', sort: 'ordering',
   typed: 'typed', typedanswer: 'typed', text: 'typed', input: 'typed', shortanswer: 'typed',
-  reversed: 'reversed', reverse: 'reversed', backtofront: 'reversed', flipped: 'reversed', swapped: 'reversed'
+  reversed: 'reversed', reverse: 'reversed', backtofront: 'reversed', flipped: 'reversed', swapped: 'reversed',
+  handwriting: 'handwriting', handwritten: 'handwriting', write: 'handwriting', writing: 'handwriting'
 }
 
 /** The first of these fields that is set. */
@@ -241,6 +254,10 @@ export function normalizeVariant(value: unknown): unknown {
       if (v.answer === undefined) v.answer = first(v, ['expected', 'expectedAnswer', 'solution'])
       if (v.question === undefined) v.question = first(v, ['prompt'])
       break
+    case 'handwriting':
+      if (v.text === undefined) v.text = first(v, ['answer', 'character', 'characters', 'word'])
+      if (v.question === undefined) v.question = first(v, ['prompt'])
+      break
   }
   return v
 }
@@ -273,7 +290,8 @@ const SHAPES: Record<VariantType, string> = {
   cloze: '{"type":"cloze","text":"The {{answer}} …"}',
   ordering: '{"type":"ordering","prompt":"…","steps":["first","second","third"]}',
   typed: '{"type":"typed","question":"…","answer":"…"}',
-  reversed: '{"type":"reversed"}'
+  reversed: '{"type":"reversed"}',
+  handwriting: '{"type":"handwriting","question":"…","text":"水"}'
 }
 
 /** Checks one variant and returns it cleaned up; throws a message for the user when it cannot be studied. */
@@ -319,6 +337,11 @@ export function parseVariant(value: unknown): Variant {
       return { type: 'typed', question: str(v.question, 'The question', true), answer: str(v.answer, 'The expected answer') }
     case 'reversed':
       return { type: 'reversed' }
+    case 'handwriting': {
+      const text = str(v.text, 'What to write by hand')
+      if (handwritingLength(text) > MAX_HANDWRITING) throw new Error(`What to write by hand can have at most ${MAX_HANDWRITING} characters`)
+      return { type: 'handwriting', question: str(v.question, 'The question', true), text }
+    }
     case 'plugin':
       return pluginVariant(v)
     default:
@@ -429,8 +452,13 @@ export function presentationFor(
   const typed = settings.enabled.includes('typed')
   if (settings.typeAnyCard && typed && !card.variants.some((v) => v.type === 'typed'))
     choices.push({ type: 'typed', question: '', answer: plainText(card.back), index: null })
-  return choices[Math.floor(unit(`${card.id}:${card.reps}`) * choices.length)]
+  const first = card.reps === 0 ? choices.filter((c) => c.type === 'handwriting') : []
+  const from = first.length ? first : choices
+  return from[Math.floor(unit(`${card.id}:${card.reps}`) * from.length)]
 }
+
+export const asksBack = (shown: Presentation, front: string): boolean =>
+  shown.type === 'reversed' || (shown.type === 'handwriting' && plainText(front).normalize('NFC').includes(shown.text.normalize('NFC')))
 
 /** The text of a card's HTML, for comparing typed answers: tags dropped, entities and spacing simplified. */
 export function plainText(html: string): string {
@@ -521,6 +549,7 @@ export function printedAnswer(variant: Variant, seed: string): string {
     case 'typed':
       return variant.answer
     case 'reversed':
+    case 'handwriting':
     case 'plugin':
       return ''
   }
@@ -578,6 +607,7 @@ export type GivenAnswer =
   /** The steps' indexes in the variant, in the order the user put them. */
   | { type: 'ordering'; order: number[] }
   | { type: 'typed'; text: string }
+  | { type: 'handwriting'; written: boolean }
 
 /** Whether the left item `left` is connected rightly to the right item of pair `right`: equal right items count alike. */
 export const matches = (variant: Extract<Variant, { type: 'matching' }>, left: number, right: number | null): boolean =>
@@ -631,6 +661,9 @@ export function checkAnswer(variant: Variant, given: GivenAnswer): Verdict | nul
     case 'typed':
       if (given.type !== 'typed') break
       return compareTyped(given.text, variant.answer)
+    case 'handwriting':
+      if (given.type !== 'handwriting') break
+      return given.written ? null : 'wrong'
     case 'reversed':
     case 'plugin':
       // recalled and rated by the learner, like the basic card; a plug-in's type reports its own verdict
@@ -656,7 +689,7 @@ export function parseJudgement(value: unknown): TypedJudgement {
 
 /** Why card types help learning; for AI assistants (MCP card guide, study assistant). */
 export const VARIANT_BENEFITS = `Card types: a card can also be asked in other ways than front and back: multiple choice, true/false, matching,
-cloze, ordering, typed answer and reversed (back to front). They are worth adding because:
+cloze, ordering, typed answer, reversed (back to front) and handwriting. They are worth adding because:
 - Variety: the same knowledge asked in different forms is remembered more firmly and is not learned as the wording
   of one card. Recognition (choice, true/false), connecting (matching, ordering) and free recall (cloze, typed) train
   different things.
@@ -682,6 +715,9 @@ export const VARIANT_WHEN = `Which type suits which knowledge (give a card only 
 - reversed: the card asked the other way round, back to front, when both directions are worth knowing and the back is
   short enough to be a question: vocabulary (Italian → German and German → Italian), terms and their short
   definitions, symbols and their names, countries and capitals. Not for explanations or long backs.
+- handwriting: a character or short word of a script the learner is learning to write by hand (Chinese, Japanese,
+  Korean, Arabic, …). Add it only when the learner wants to practise handwriting: a new card then starts with 23
+  repetitions, from tracing to writing from memory.
 Plain front/back stays best for explanations, reasons and long answers: leave those without types.`
 
 /** How the variant types are written; for AI in the app and the MCP card guide. */
@@ -694,7 +730,9 @@ export const VARIANT_FORMATS = `Card types are given as "variants" (a list); the
 - {"type":"ordering","prompt":"…","steps":["first","second","third"]}: 3–12 steps, in the right order (shuffled when studied);
   a step may come more than once, e.g. spelling "SMS" as ["esse","emme","esse"].
 - {"type":"typed","question":"…","answer":"…"}: an empty question asks the card's front.
-- {"type":"reversed"}: no fields; the card's back is asked and its front is the answer. At most one per card.`
+- {"type":"reversed"}: no fields; the card's back is asked and its front is the answer. At most one per card.
+- {"type":"handwriting","question":"…","text":"水"}: text is only what is written by hand, 1–12 characters, without
+  pinyin or a translation. An empty question asks the card's front, or its back when the front contains the text.`
 
 /** Everything an AI assistant should know about card types. */
 export const VARIANT_GUIDE = `${VARIANT_BENEFITS}
@@ -744,6 +782,8 @@ export function variantSummary(v: Variant): string {
       return `${v.question || 'Front'} → ${v.answer}`
     case 'reversed':
       return 'Back → front'
+    case 'handwriting':
+      return `${v.question || 'Write'} → ${v.text}`
     case 'plugin':
       return `${v.plugin} · ${v.kind}`
   }

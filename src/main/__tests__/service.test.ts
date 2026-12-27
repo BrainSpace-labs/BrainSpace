@@ -2293,3 +2293,38 @@ it('prints the cards of several decks with their subdecks, in the order they wer
   expect(service.printCards([biology.id, spanish.id]).map((c) => c.front)).toEqual(['mitosis', 'hola', 'organs'])
   expect(service.printCards(spanish.id).map((c) => c.front)).toEqual(['hola'])
 })
+
+describe('handwriting', () => {
+  const startsWhileStudying = (rating: 1 | 3, count: number): Set<unknown> => {
+    const starts = new Set<unknown>()
+    for (let i = 0; i < count; i++) {
+      const item = service.study(1).item!
+      if (item.presentation.type === 'handwriting') starts.add(item.handwritingStart)
+      else expect(item).not.toHaveProperty('handwritingStart')
+      service.answer(item.card.id, rating)
+    }
+    now += 11 * MIN
+    return starts
+  }
+
+  beforeEach(() => {
+    for (const text of '水火木金土日月山川田')
+      service.addCard({ deckId: 1, front: text, back: 'x', tags: '', variants: [{ type: 'handwriting', question: '', text }] })
+  })
+
+  it('starts at the first step, after Again at the second, and else at the last', () => {
+    expect(startsWhileStudying(3, 10)).toEqual(new Set(['new']))
+    expect(startsWhileStudying(1, 10)).toEqual(new Set(['known']))
+    expect(startsWhileStudying(3, 10)).toEqual(new Set(['forgotten']))
+  })
+
+  it('starts at the first step again when the answer is undone or the progress reset', () => {
+    const { id } = service.study(1).item!.card
+    const { reviewId } = service.answer(id, 1)
+    service.undo(reviewId)
+    expect(service.study(1).item).toMatchObject({ card: { id }, handwritingStart: 'new' })
+    startsWhileStudying(1, 10)
+    service.resetCards(service.searchCards('', 1).map((c) => c.id))
+    expect(service.study(1).item).toMatchObject({ handwritingStart: 'new' })
+  })
+})

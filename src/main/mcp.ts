@@ -270,6 +270,7 @@ export function registerTools(
     z.object({ type: z.literal('ordering'), prompt: z.string().optional(), steps: z.array(plain).min(3).max(12).describe('In the right order') }),
     z.object({ type: z.literal('typed'), question: optionalQuestion, answer: plain }),
     z.object({ type: z.literal('reversed') }).describe("The card asked back to front: its back is shown, its front is the answer; at most one"),
+    z.object({ type: z.literal('handwriting'), question: optionalQuestion, text: z.string().describe('Only what is written by hand, 1 to 12 characters, e.g. 水') }).describe('Written by hand, from tracing to writing from memory; only when the learner wants to practise handwriting'),
     z.object({ type: z.literal('plugin'), plugin: z.string(), kind: z.string(), data: z.unknown().describe('JSON, at most 16 KB') }).describe("A card type of a plug-in, as another plug-in or an import wrote it; kept as is, asked only while that plug-in is running")
   ]))
   const variants = z.array(variant).max(20).describe('Card types: other ways to ask the card while studying; see the card guide')

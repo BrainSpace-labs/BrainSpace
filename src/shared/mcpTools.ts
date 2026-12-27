@@ -9,7 +9,7 @@ export const MCP_TOOLS = [
   { name: 'search_cards', description: 'Find cards by text or tag, in one deck (with subdecks) or all; add is:bookmarked to find only bookmarked cards.' },
   { name: 'add_cards', description: 'Add cards to a deck, creating it if needed, with variants such as multiple choice or cloze; duplicates are skipped.' },
   { name: 'add_image', description: 'Store an image (from a web address, a file on this Mac, or base64) to show on cards.' },
-  { name: 'update_card', description: "Change a card's front, back, tags, deck or variants (multiple choice, true/false, matching, cloze, ordering, typed answer)." },
+  { name: 'update_card', description: "Change a card's front, back, tags, deck or variants (multiple choice, true/false, matching, cloze, ordering, typed answer, handwriting)." },
   { name: 'update_cards', description: 'Change many cards at once (up to 200): each saved if it is fine, the others listed with why; undo with undo_change.' },
   { name: 'get_card', description: 'One card by its id: front, back, tags, card types and study state.' },
   { name: 'similar_cards', description: 'The cards most like a card or a text, by their words, in one deck or all: related cards across decks.' },

@@ -597,3 +597,32 @@ it('says when a card is asked with its sides swapped', async () => {
   await settle()
   expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: true })
 })
+
+it('asks a handwriting card by the side without the answer, then leaves the rating to the learner', async () => {
+  const onCard = vi.fn()
+  const answer = vi.fn(() => Promise.resolve({ leech: false, suspended: false }))
+  const item = {
+    ...session.item!,
+    card: { ...session.item!.card, front: '水', back: 'water' },
+    presentation: { type: 'handwriting', index: 0, question: '', text: '水' },
+    handwritingStart: 'known'
+  }
+  Object.assign((window as unknown as { api: object }).api, { study: () => Promise.resolve({ ...session, item }), answer, appEvent: () => Promise.resolve() })
+  act(() => root.render(<Study deckId={1} deckName="Characters" decks={[]} onDone={vi.fn()} onCard={onCard} onChanged={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  await vi.waitFor(() => expect(host.querySelector('[aria-label^="Drawing box"]')).not.toBeNull())
+  const card = (): string => host.querySelector('.flashcard')!.textContent ?? ''
+  expect(card()).toContain('water')
+  expect(card()).not.toContain('水')
+  expect(onCard).toHaveBeenLastCalledWith({ id: 1, answerShown: false, reversed: true })
+
+  const box = host.querySelector('[aria-label^="Drawing box"]')!
+  for (const type of ['pointerdown', 'pointerup'])
+    act(() => void box.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: 3, clientY: 3 })))
+  act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })))
+  expect(card()).toContain('水')
+  expect(card()).toContain('rate yourself')
+  act(() => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Hard'))!.click())
+  await settle()
+  expect(answer).toHaveBeenCalledWith(1, 2, expect.any(Number))
+})

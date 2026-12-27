@@ -1,9 +1,12 @@
 import { CheckIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import { TYPE_LABELS, clozeGaps, compareTyped, matches, missedPairs, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
+import { TYPE_LABELS, asksBack, clozeGaps, compareTyped, matches, missedPairs, plainText, shuffled, type GivenAnswer, type Presentation, type Verdict } from '../../../shared/cardTypes'
+import { handwritingLang, type HandwritingStart } from '../../../shared/handwriting'
 import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
 import { CardTypeIcon } from './CardTypeIcon'
+import { Handwriting } from './Handwriting'
+import { useCheck } from './useCheck'
 
 type Shown = Exclude<Presentation, { type: 'basic' | 'plugin' }>
 
@@ -20,6 +23,8 @@ export interface CheckResult {
 export function StudyQuestion({
   shown,
   front,
+  back,
+  handwritingStart = 'new',
   seed,
   checked,
   onCheck,
@@ -30,6 +35,8 @@ export function StudyQuestion({
   shown: Shown
   /** The card's front, asked when the variant has no question of its own. */
   front: string
+  back: string
+  handwritingStart?: HandwritingStart
   /** Shuffles options and steps the same way while the card is on screen. */
   seed: string
   checked: boolean
@@ -56,6 +63,19 @@ export function StudyQuestion({
       {shown.type === 'cloze' && <Cloze shown={shown} checked={checked} onCheck={onCheck} checkRef={checkRef} />}
       {shown.type === 'ordering' && <Ordering shown={shown} seed={seed} checked={checked} onCheck={onCheck} checkRef={checkRef} />}
       {shown.type === 'typed' && <Typed shown={shown} checked={checked} checking={checking} onDraft={onDraft} onCheck={onCheck} checkRef={checkRef} question={question(shown.question)} />}
+      {shown.type === 'handwriting' && (
+        <>
+          {!shown.question && asksBack(shown, front) ? <CardContent content={back} side="front" /> : question(shown.question)}
+          <Handwriting
+            text={shown.text}
+            lang={handwritingLang(shown.text, plainText(`${front} ${back}`))}
+            start={handwritingStart}
+            checked={checked}
+            onDone={(written) => onCheck({ type: 'handwriting', written })}
+            checkRef={checkRef}
+          />
+        </>
+      )}
     </div>
   )
 }
@@ -65,21 +85,6 @@ interface Props<T extends Shown['type']> {
   checked: boolean
   onCheck: (given: GivenAnswer) => void
   checkRef: MutableRefObject<(() => void) | null>
-}
-
-/**
- * Registers what Enter does before checking: nothing while nothing is answered yet, so a stray Enter does not count
- * as a wrong answer.
- */
-function useCheck(checkRef: MutableRefObject<(() => void) | null>, checked: boolean, answered: boolean, check: () => void): void {
-  const latest = useRef(() => {})
-  latest.current = () => answered && check()
-  useEffect(() => {
-    checkRef.current = checked ? null : () => latest.current()
-    return () => {
-      checkRef.current = null
-    }
-  }, [checkRef, checked])
 }
 
 const CheckButton = ({ onClick }: { onClick: () => void }) => (

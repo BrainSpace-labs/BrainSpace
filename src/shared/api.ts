@@ -14,6 +14,7 @@ import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiS
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
+import type { HandwritingStart } from './handwriting'
 import type { WindowAction } from './shortcuts'
 
 import type { ImportedIntoFolder } from './spaceFile'
@@ -244,6 +245,7 @@ export interface StudyItem {
   queue: keyof Counts
   /** How the card is shown this time: chosen at random among the basic card and its enabled variants. */
   presentation: Presentation
+  handwritingStart?: HandwritingStart
 }
 
 /** How FSRS is fitted to the user's answers, for Settings. */

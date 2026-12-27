@@ -33,6 +33,7 @@ import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
 import { CARD_TYPE_SETTING, joinVariants, parseVariants, presentationFor, readCardTypeSettings, type Variant } from '../shared/cardTypes'
+import type { HandwritingStart } from '../shared/handwriting'
 import type { Rating } from '../shared/scheduler'
 import { FSRS } from '../shared/scheduler/fsrs'
 import { MIN_REVIEWS, fitParameters } from '../shared/scheduler/optimizer'
@@ -1043,13 +1044,20 @@ export class Service {
     const own = card.deckId === studied ? config : this.schedulingConfig(card.deckId)
     const states = schedulingStates(this.remembered(card, own), now, own)
     const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
+    const presentation = presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes())
     return {
       card: view(card),
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
       bookmarked: card.bookmarked,
       queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
-      presentation: presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes())
+      presentation,
+      ...(presentation.type === 'handwriting' && { handwritingStart: this.handwritingStart(card) })
     }
+  }
+
+  private handwritingStart(card: StoredCard): HandwritingStart {
+    if (card.reps === 0) return 'new'
+    return this.store.reviewHistories(card.id).get(card.id)?.at(-1)?.rating === 1 ? 'forgotten' : 'known'
   }
 
   private studyDeck(deckId: number, remember: boolean): StudySession {

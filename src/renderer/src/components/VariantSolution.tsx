@@ -1,7 +1,9 @@
 import { CheckIcon } from 'lucide-react'
-import type { Variant } from '../../../shared/cardTypes'
+import { asksBack, plainText, type Variant } from '../../../shared/cardTypes'
+import { handwritingLang } from '../../../shared/handwriting'
 import styles from '../css/CardTypes.module.css'
 import { CardContent } from './CardContent'
+import { HandwritingModel } from './Handwriting'
 
 /** A card type with its solution, as plain reading: what is asked and what is right. */
 export function VariantSolution({ variant, front, back }: { variant: Variant; front: string; back: string }) {
@@ -86,6 +88,13 @@ export function VariantSolution({ variant, front, back }: { variant: Variant; fr
           <CardContent content={back} side="front" />
           <p className={styles.howReversed}>↓ answer: the front</p>
           <CardContent content={front} side="back" />
+        </div>
+      )
+    case 'handwriting':
+      return (
+        <div className={styles.solved}>
+          {!variant.question && asksBack({ ...variant, index: null }, front) ? <CardContent content={back} side="front" /> : question(variant.question)}
+          <HandwritingModel text={variant.text} lang={handwritingLang(variant.text, plainText(`${front} ${back}`))} />
         </div>
       )
     case 'plugin':

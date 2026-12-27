@@ -6,6 +6,7 @@ import {
   ListChecksIcon,
   ListOrderedIcon,
   ArrowLeftRightIcon,
+  PenLineIcon,
   RectangleHorizontalIcon,
   TextCursorInputIcon,
   type LucideIcon
@@ -21,6 +22,7 @@ export const TYPE_ICONS: Record<CardType, LucideIcon> = {
   ordering: ListOrderedIcon,
   typed: KeyboardIcon,
   reversed: ArrowLeftRightIcon,
+  handwriting: PenLineIcon,
   plugin: PuzzleIcon
 }
 
@@ -34,6 +36,7 @@ export const TYPE_HINTS: Record<CardType, string> = {
   ordering: 'Put steps into order',
   typed: 'Type a short answer',
   reversed: 'Recall the front from the back',
+  handwriting: 'Write characters by hand',
   plugin: 'A card type of a plug-in'
 }
 

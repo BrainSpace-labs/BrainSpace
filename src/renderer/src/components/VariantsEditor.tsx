@@ -1,6 +1,7 @@
 import { CheckIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
-import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, variantSummary, type Variant } from '../../../shared/cardTypes'
+import { TYPE_LABELS, VARIANT_TYPES, listLines, typesToGenerate, pairFromLine, parseVariant, plainText, variantSummary, type Variant } from '../../../shared/cardTypes'
+import { MAX_HANDWRITING, handwritingFrom } from '../../../shared/handwriting'
 import { errorMessage, type Notify } from '../util'
 import styles from '../css/CardTypes.module.css'
 import { useCardTypeSettings } from './CardTypeSettings'
@@ -39,7 +40,7 @@ function withoutEmptyRows(v: Variant): Variant {
 }
 
 /** A new variant of a type, to fill in. */
-function blank(type: BuiltinType): Variant {
+function blank(type: BuiltinType, front: string, back: string): Variant {
   switch (type) {
     case 'choice':
       return { type, question: '', options: [{ text: '', correct: true }, { text: '', correct: false }, { text: '', correct: false }] }
@@ -55,6 +56,8 @@ function blank(type: BuiltinType): Variant {
       return { type, question: '', answer: '' }
     case 'reversed':
       return { type }
+    case 'handwriting':
+      return { type, question: '', text: handwritingFrom([plainText(front), plainText(back)]) }
   }
 }
 
@@ -313,7 +316,7 @@ export function VariantsEditor({
             type="button"
             className={styles.chip}
             title={TYPE_HINTS[type]}
-            onClick={() => open('card', null, blank(type))}
+            onClick={() => open('card', null, blank(type, front, back))}
           >
             <CardTypeIcon type={type} size={14} />
             {TYPE_LABELS[type]}
@@ -663,6 +666,16 @@ function VariantFields({ draft, onChange }: { draft: Variant; onChange: (draft: 
       )
     case 'reversed':
       return <span className={styles.fieldHint}>The card is also asked the other way round: its back is shown, and you recall its front.</span>
+    case 'handwriting':
+      return (
+        <>
+          <input autoFocus placeholder="What to write by hand, e.g. 水" value={draft.text} onChange={(e) => onChange({ ...draft, text: e.target.value })} />
+          <input placeholder="Question · empty asks the side of the card without it" value={draft.question} onChange={(e) => onChange({ ...draft, question: e.target.value })} />
+          <span className={styles.fieldHint}>
+            Up to {MAX_HANDWRITING} characters. A new card starts with tracing (10 times) and ends with writing from memory.
+          </span>
+        </>
+      )
     case 'plugin':
       return <PluginFields draft={draft} onChange={onChange} />
   }

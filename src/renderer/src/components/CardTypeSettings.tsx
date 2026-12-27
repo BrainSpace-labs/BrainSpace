@@ -37,7 +37,7 @@ export function CardTypeSettings() {
         <>
           <p className="muted small">
             Besides its front and back, a card can have other types: multiple choice, true or false, matching, cloze,
-            ordering and typed answer. Add them in the card editor{suggests ? ', by hand or with the AI plug-in,' : ''} or through MCP. A card
+            ordering, typed answer, reversed and handwriting. Add them in the card editor{suggests ? ', by hand or with the AI plug-in,' : ''} or through MCP. A card
             keeps one schedule; while studying it is shown at random as the basic card or as one of its types.
           </p>
           <SettingRow label="While studying">

@@ -3,6 +3,7 @@ import {
   DEFAULT_CARD_TYPE_SETTINGS,
   MAX_VARIANTS,
   VARIANT_TYPES,
+  asksBack,
   checkAnswer,
   cardTypesStatus,
   clozeGaps,
@@ -25,6 +26,7 @@ import {
   presentationFor,
   readCardTypeSettings,
   shuffled,
+  typesToGenerate,
   variantSummary,
   type CardTypeSettings,
   type Variant
@@ -65,7 +67,7 @@ describe('variants', () => {
 
   it('turns on a type added after the settings were saved', () => {
     // saved before reversed existed, with matching switched off
-    expect(readCardTypeSettings({ enabled: ['choice', 'cloze'] }).enabled).toEqual(['choice', 'cloze', 'reversed'])
+    expect(readCardTypeSettings({ enabled: ['choice', 'cloze'] }).enabled).toEqual(['choice', 'cloze', 'reversed', 'handwriting'])
     // saved knowing reversed, switched off
     expect(readCardTypeSettings({ enabled: ['choice'], known: [...VARIANT_TYPES] }).enabled).toEqual(['choice'])
   })
@@ -229,7 +231,7 @@ describe('choosing how a card is shown', () => {
     expect(readCardTypeSettings(undefined)).toEqual(DEFAULT_CARD_TYPE_SETTINGS)
     expect(readCardTypeSettings({ enabled: ['cloze', 'nonsense'], typeAnyCard: true, model: 'sonnet' })).toEqual({
       ...DEFAULT_CARD_TYPE_SETTINGS,
-      enabled: ['cloze', 'reversed'],
+      enabled: ['cloze', 'reversed', 'handwriting'],
       typeAnyCard: true
     })
     expect(readCardTypeSettings({ on: false, autoAi: true })).toMatchObject({ on: false, autoAi: true })
@@ -430,5 +432,50 @@ describe('joinVariants', () => {
   it('never drops types that are there already, even over the limit', () => {
     const own = Array.from({ length: MAX_VARIANTS + 1 }, (_, i) => typed(`${i}`))
     expect(joinVariants(own, [typed('more')])).toEqual(own)
+  })
+})
+
+describe('handwriting', () => {
+  const water: Variant = { type: 'handwriting', question: '', text: '水' }
+  const asked = (id: number, reps: number, settings = DEFAULT_CARD_TYPE_SETTINGS) =>
+    presentationFor({ id, reps, back: 'water', variants: [choice, water] }, settings).type
+
+  it('takes what is written, with common other names, and refuses long or empty texts', () => {
+    expect(parseVariant({ type: 'handwriting', text: ' 水 ' })).toEqual(water)
+    expect(parseVariant({ type: 'write', character: '水' })).toEqual(water)
+    expect(() => parseVariant({ type: 'handwriting', text: '' })).toThrow('cannot be empty')
+    expect(() => parseVariant({ type: 'handwriting', text: '水'.repeat(13) })).toThrow('at most 12')
+  })
+
+  it('always asks a new card by hand, and later cards at random', () => {
+    const later = new Set<string>()
+    for (let id = 1; id < 200; id++) {
+      expect(asked(id, 0)).toBe('handwriting')
+      later.add(asked(id, 3))
+    }
+    expect([...later].sort()).toEqual(['basic', 'choice', 'handwriting'])
+  })
+
+  it('leaves a new card to its other types when handwriting is switched off', () => {
+    const settings: CardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, enabled: ['choice'] }
+    for (let id = 1; id < 50; id++) expect(asked(id, 0, settings)).not.toBe('handwriting')
+  })
+
+  it('asks the back when the front would give the text away', () => {
+    expect(asksBack({ ...water, index: 0 }, '<p>水 (shuǐ)</p>')).toBe(true)
+    expect(asksBack({ ...water, index: 0 }, 'water')).toBe(false)
+    expect(asksBack({ type: 'reversed', index: 0 }, 'water')).toBe(true)
+    expect(asksBack({ type: 'basic' }, '水')).toBe(false)
+  })
+
+  it('leaves the rating to the learner, unless nothing was written', () => {
+    expect(checkAnswer(water, { type: 'handwriting', written: true })).toBeNull()
+    expect(checkAnswer(water, { type: 'handwriting', written: false })).toBe('wrong')
+  })
+
+  it('is never asked of an AI plug-in', () => {
+    expect(typesToGenerate(VARIANT_TYPES)).not.toContain('handwriting')
+    expect(typesToGenerate(['cloze', 'handwriting'])).toEqual(['cloze'])
+    expect(typesToGenerate(['handwriting'])).toEqual(typesToGenerate([]))
   })
 })

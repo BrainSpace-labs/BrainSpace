@@ -104,6 +104,7 @@ export function PrintQuiz({ variant, front, seed }: { variant: Variant; front: s
           <span className={styles.line} aria-hidden="true" />
         </div>
       )
+    case 'handwriting':
     case 'reversed':
       // not printed as a quiz (printedVariant skips it): the card is printed as question and answer
       return null
