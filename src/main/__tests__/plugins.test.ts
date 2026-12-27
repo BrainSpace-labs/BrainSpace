@@ -172,7 +172,7 @@ describe('space backgrounds', () => {
 
   it('accepts the example of the documentation', () => {
     const section = readFileSync(join(import.meta.dirname, '../../../docs/plugins.md'), 'utf8').split('### 1.16 Space backgrounds')[1]
-    const manifest = parseManifest(JSON.parse(/```json\n([\s\S]*?)```/.exec(section)![1]))
+    const manifest = parseManifest(JSON.parse(/```json\r?\n([\s\S]*?)```/.exec(section)![1]))
     expect(manifest.extends).toEqual(['space.background'])
     expect(manifest.spaceBackgrounds.length).toBeGreaterThan(1)
   })
