@@ -104,6 +104,12 @@ it('names the web hosts a plug-in connects to', async () => {
   expect(host.textContent).toContain('Connect to api.example.com')
 })
 
+it('offers the install again when the installed version cannot be read or compared', async () => {
+  await show([{ id: 'voice', version: '' }, { id: 'atlas', version: '1.0' }])
+  expect(button('Install Voice quiz')).toBeDefined()
+  expect(button('Install Atlas')).toBeDefined()
+})
+
 it('says why a plug-in cannot be installed instead of offering it', async () => {
   api.pluginRegistry.mockResolvedValue([{ ...voice, unavailable: 'Needs BrainSpace 9.0.0 or newer. This is 0.4.1.' }])
   await show()

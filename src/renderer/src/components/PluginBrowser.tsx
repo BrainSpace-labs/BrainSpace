@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { DownloadIcon, ExternalLinkIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react'
 import type { RegistryPlugin } from '../../../shared/pluginRegistry'
 import { permissionLabel, type InstallPreview, type PluginInfo } from '../../../shared/plugins'
-import { isNewer } from '../../../shared/version'
+import { isNewer, parseVersion } from '../../../shared/version'
 import styles from '../css/PluginBrowser.module.css'
 import { useRun } from '../hooks'
 import { errorMessage, type Notify } from '../util'
@@ -88,7 +88,7 @@ export function PluginBrowser({ installed, notify, onStaged }: { installed: read
 
 function RegistryRow({ plugin, installedVersion, downloading, disabled, onDownload }: { plugin: RegistryPlugin; installedVersion: string | null; downloading: boolean; disabled: boolean; onDownload: () => void }) {
   const update = installedVersion !== null && isNewer(plugin.version, installedVersion)
-  const offered = installedVersion === null || update
+  const offered = installedVersion === null || update || !parseVersion(installedVersion)
   return (
     <section className={`panel ${styles.plugin}`} aria-label={plugin.name}>
       <div className={styles.head}>
