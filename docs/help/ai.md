@@ -19,7 +19,7 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `update_deck` | Changes a deck's name, place in the tree, description, icon, background image and study options. |
 | `delete_deck` | Deletes a deck with its cards. Can be undone. |
 | `list_cards` | Lists all cards of a deck or of all decks, page by page. |
-| `search_cards` | Finds cards by text or tag. |
+| `search_cards` | Finds the cards that have each word of a search in their front, back or tags, best match first. |
 | `add_cards` | Adds cards to a deck, with their [card types](help:card-types), and creates the deck if needed. Duplicates are skipped. |
 | `add_image` | Stores an image from a web address, a file on this computer, or base64, to show on cards. |
 | `get_card` | Shows one card. |

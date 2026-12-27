@@ -60,7 +60,7 @@ const cards = (d: Device, deck?: string) =>
     .map((c) => ({ front: c.front, back: c.back, tags: c.tags, deck: c.deckName, kind: c.kind, reps: c.reps }))
     .sort((a, b) => (a.front < b.front ? -1 : 1))
 const deckId = (d: Device, path: string): number => d.service.decks().find((x) => x.path === path)!.id
-const cardId = (d: Device, front: string): number => d.service.searchCards(front, null, 10).find((c) => c.front === front)!.id
+const cardId = (d: Device, front: string): number => d.service.searchCards('', null, 1000).find((c) => c.front === front)!.id
 const count = (file: string, table: string): number => {
   const db = new Database(file, { readonly: true })
   try {

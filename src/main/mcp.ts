@@ -127,6 +127,10 @@ backup_database; ask before importing or overwriting. forget_cards and reschedul
 card_topics show how cards are tagged and what they are about; get_sync_status, sync_now, list_plugins and
 set_plugin_enabled (ask first) cover sync and plug-ins. Read a space with get_space before changing it.
 
+Finding cards: search_cards needs each word of the query on the card, so search for the few words that matter. When it
+finds nothing, try fewer or other words (a synonym, the other language of the cards), or similar_cards with a sentence on
+the topic, before you say there is no such card.
+
 ${VARIANT_GUIDE}
 
 Using them through the tools:
@@ -446,7 +450,7 @@ export function registerTools(
     {
       description: description('search_cards'),
       inputSchema: {
-        query: z.string().default('').describe('Text in the front, back or tags; empty for all. Add is:bookmarked to keep only bookmarked cards'),
+        query: z.string().default('').describe('Words to find in the front, back or tags, in any order; capitals, spaces and hyphens do not matter. Empty for all cards, newest first. Add is:bookmarked to keep only bookmarked cards'),
         deck_id: deckId.optional().describe('Only this deck and its subdecks'),
         limit: z.number().int().min(1).max(500).default(50)
       },
