@@ -32,7 +32,9 @@ describe('searchHidesNewCard', () => {
     expect(searchHidesNewCard('is:bookmarked ess', card)).toBe(true)
   })
 
-  it('ignores the case of plain letters only, like the card search', () => {
-    expect(searchHidesNewCard('über', { front: 'Über', back: 'over' })).toBe(true)
+  it('matches as the card search does', () => {
+    expect(searchHidesNewCard('über', { front: 'Über', back: 'over' })).toBe(false)
+    expect(searchHidesNewCard('be essere', card)).toBe(false)
+    expect(searchHidesNewCard('be avere', card)).toBe(true)
   })
 })
