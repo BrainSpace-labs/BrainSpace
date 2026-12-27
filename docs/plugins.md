@@ -666,7 +666,7 @@ It is missing in BrainSpace 0.4.0 and older.
 | `openFolder(path)` | the folder, or the space when the folder is one |
 
 They are missing in BrainSpace 0.4.1 and older, so check for them (`host.openPdf?.(path)`). To put a file there first, use
-`api.app.saveNoteFile(folder, name, blob)`, which resolves with its path.
+`api.calls.saveNoteFile(folder, name, blob)`, which resolves with its path.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
