@@ -604,6 +604,13 @@ describe('starting a run', () => {
   })
 })
 
+describe('who calls', () => {
+  it('tells the service the id of the calling plug-in, whatever the caller passes', async () => {
+    api('provider').provide({ kind: 'chat', id: 'echo', title: 'Echo', run: (_input, call) => Promise.resolve(call.caller) })
+    await expect(api('reader').call(target(), { caller: 'someone-else' })).resolves.toBe('reader')
+  })
+})
+
 describe('a reason that has no text', () => {
   const unprintable = (): Error => Object.assign(Object.create(null) as Error, { fn: () => 1 })
 

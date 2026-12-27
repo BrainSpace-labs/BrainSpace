@@ -180,6 +180,7 @@ export class ServiceRegistry {
       const logPartError = (error: unknown): void => console.error(`Plug-in ${caller}: a part handler of a service call threw`, error)
 
       const serviceCall: PluginServiceCall = {
+        caller,
         signal: controller.signal,
         emit: (part) => {
           if (!open) return

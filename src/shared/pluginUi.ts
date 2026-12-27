@@ -263,6 +263,7 @@ export interface PluginServiceInfo {
 }
 
 export interface PluginServiceCall {
+  caller: string
   signal: AbortSignal
   emit(part: unknown): void
   ask(question: unknown): Promise<unknown>
