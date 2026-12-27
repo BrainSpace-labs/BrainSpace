@@ -219,17 +219,21 @@ names the plug-in and what would be lost. It asks before:
 - replacing text or content that is there: the front, back or card types of a card, a note, the description of a deck,
   what is in such a widget;
 - resetting progress (`forget_cards`, `forget_decks`, `forget_in_space`);
-- taking back an earlier change (`undo_change`, `undo_space_change`, `undo_calendar_change`).
+- taking back an earlier change (`undo_change`, `undo_space_change`, `undo_calendar_change`). The question says
+  what goes back: cards, the calendar, or all spaces with the favorites and the calendar. A token that no longer
+  exists, belongs to another kind of change or takes back an import gives an error without a question. Only the user
+  can take back an import.
 
 `backend.host('mcp')` answers with `asksUser: true` next to `url` and `token` in every version that asks. With it, leave
 out a question of your own for these tools, or the user is asked twice; an older app does not have it, so ask yourself
 there. The app shows one question at a time and waits up to 2 minutes for each, so give such a call more time than that.
 
-It does not ask for reading, adding, tags, renaming, moving, suspending, bookmarks, due dates, colors or options, for a
+It does not ask for reading, adding, renaming, moving, suspending, bookmarks, due dates, colors or options, for a
 note's new text that still contains all of the old one, or for tools that plug-ins add. The user's own MCP server never
-asks. Two kinds of change replace something without a question, because the answer has an `undo_token` that takes them
+asks. Three kinds of change replace something without a question, because the answer has an `undo_token` that takes them
 back:
 
+- changing or removing the tags of cards with `update_card`, `update_cards` or `tag_cards`;
 - changing a calendar event with `update_calendar_event`, or the title or date of the exam that an exam countdown
   shows with `update_space_module`;
 - changing the title of a to-do list or a link in a space, or setting and clearing the ticks of a to-do list, with

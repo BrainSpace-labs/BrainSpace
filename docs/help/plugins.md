@@ -154,7 +154,8 @@ for example a deck and the number of its cards.
 - Without an answer within 2 minutes, nothing is changed.
 
 BrainSpace does not ask when the AI only reads, adds something, or makes a change that loses nothing you wrote, such as
-moving a card or changing tags. It also does not ask for what a plug-in does by itself, without these AI tools: see
+moving a card. It does not ask before the tags of a card are changed either: this can be undone. It also does not ask
+for what a plug-in does by itself, without these AI tools: see
 [Install only from people you trust](help:plugins#install-only-from-people-you-trust).
 
 ## What plug-ins are told

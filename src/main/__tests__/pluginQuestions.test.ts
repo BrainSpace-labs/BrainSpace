@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -19,6 +19,17 @@ import type { PluginTools } from '../pluginTools'
 import { Service } from '../service'
 
 const NOT_ALLOWED = /did not allow/
+
+class CaseInsensitiveNotes extends Notes {
+  override absolute(path: string): string {
+    const real = path.split('/').reduce((folder, part) => {
+      const names = existsSync(super.absolute(folder)) ? readdirSync(super.absolute(folder)) : []
+      const name = names.find((n) => n.toLowerCase() === part.toLowerCase()) ?? part
+      return folder ? `${folder}/${name}` : name
+    }, '')
+    return super.absolute(real)
+  }
+}
 
 let dir: string
 let store: Store
@@ -376,9 +387,9 @@ describe('what is asked', () => {
     await expect(call('update_deck', { deck_id: deck, description: 'Other' })).rejects.toThrow(NOT_ALLOWED)
     await expect(call('write_note', { path: 'Intro', text: 'Other' })).rejects.toThrow(NOT_ALLOWED)
     expect(asked().map((q) => q.text)).toEqual([
-      'This replaces the back of the card “Biology 0” of the deck “Biology”. BrainSpace does not keep what was there.',
+      'This replaces the back of the card “Biology 0” of the deck “Biology”.',
       'This replaces what is written on 2 cards of the deck “Biology”.',
-      'This replaces the card types of the card “Biology 2” of the deck “Biology”. BrainSpace does not keep what was there.',
+      'This replaces the card types of the card “Biology 2” of the deck “Biology”.',
       'This replaces the description of the deck “Biology”. BrainSpace does not keep the old one.',
       'This replaces the text of the note “Intro.md” (4 characters). BrainSpace does not keep the old text.'
     ])
@@ -419,10 +430,93 @@ describe('what is asked', () => {
       'This removes the text widget with what is in it from the space “Bio”.',
       'This removes the group “Modules” with its 1 widget from the space “Bio”. Decks, notes and files it shows stay.',
       'This deletes the page of the space “Bio” with its 1 widget. The folder and what is in it stay.',
-      'This takes back an earlier change. What was changed there since then can be lost.'
+      'This puts the whole calendar back as it was before an earlier change. What was changed in it since then is lost.'
     ])
     expect(trashed).toEqual([])
     expect(service.listCards(deck, 0, 10).total).toBe(2)
+  })
+
+  it('says what each kind of undo takes back', async () => {
+    const deck = addDeck('Biology', 3)
+    const [a, b, c] = cardsOf(deck)
+    const one = await call('update_cards', { cards: [{ id: a, tags: 'cell' }] })
+    const two = await call('tag_cards', { ids: [a, b], add: ['x'] })
+    const marked = await call('bookmark_cards', { ids: [a, b] })
+    const space = await call('create_folder', { parent: '', name: 'Bio' }).then(() => call('create_space', { path: 'Bio' }))
+    const deletedCards = service.deleteCards([c])
+    const deletedDeck = service.deleteDeck(deck)
+    await expect(call('undo_change', { token: deletedDeck })).rejects.toThrow(NOT_ALLOWED)
+    service.undoChange(deletedDeck)
+    await expect(call('undo_change', { token: one.undo_token })).rejects.toThrow(NOT_ALLOWED)
+    await expect(call('undo_change', { token: two.undo_token })).rejects.toThrow(NOT_ALLOWED)
+    await expect(call('undo_change', { token: marked.undo_token })).rejects.toThrow(NOT_ALLOWED)
+    await expect(call('undo_change', { token: deletedCards })).rejects.toThrow(NOT_ALLOWED)
+    await expect(call('undo_space_change', { undo_token: space.undo_token })).rejects.toThrow(NOT_ALLOWED)
+    expect(asked().map((q) => q.text)).toEqual([
+      'This brings back the deleted deck “Biology” with its 2 cards.',
+      'This puts the card “Biology 0” of the deck “Biology” back as before an earlier change, with text, tags, deck and progress. What was changed there since then is lost.',
+      'This puts 2 cards of the deck “Biology” back as before an earlier change, with text, tags, deck and progress. What was changed there since then is lost.',
+      'This puts the bookmarks of 2 cards back as they were before an earlier change.',
+      'This puts 1 card back as before an earlier change, with text, tags, deck and progress. What was changed there since then is lost.',
+      'This puts all spaces, the favorites and the whole calendar back as they were before an earlier change. What was changed in them since then is lost.'
+    ])
+  })
+
+  it('refuses a token that is gone, of another kind or of an import without a question', async () => {
+    const deck = addDeck('Biology', 5)
+    const file = service.packDeck(media, deck, { progress: false }, '1.0.0')
+    service.deleteDeck(deck)
+    const { undoToken } = await service.importDeckFile(media, file, { progress: false, deleteRemoved: [], takeTheirs: [], parentId: null })
+    const folderImport = service.rememberFolderImport({ decks: [], folder: null })
+    const { undo_token: event } = await call('add_calendar_event', { kind: 'exam', title: 'Final', date: '2027-01-20' })
+    for (const token of [undoToken, folderImport]) {
+      await expect(call('undo_change', { token })).rejects.toThrow('takes back an import')
+      await expect(call('undo_space_change', { undo_token: token })).rejects.toThrow('takes back an import')
+      await expect(call('undo_calendar_change', { undo_token: token })).rejects.toThrow('takes back an import')
+    }
+    await expect(call('undo_change', { token: event })).rejects.toThrow('use undo_calendar_change')
+    await expect(call('undo_space_change', { undo_token: event })).rejects.toThrow('use undo_calendar_change')
+    await expect(call('undo_change', { token: 9999 })).rejects.toThrow('can no longer be undone')
+    expect(asked()).toEqual([])
+    expect(service.decks().find((d) => d.name === 'Biology')?.total).toBe(5)
+  })
+
+  it('takes back the tags that update_card removed', async () => {
+    const [card] = cardsOf(addDeck('Biology'))
+    await call('update_card', { id: card, tags: 'mine' })
+    const { undo_token: token } = await call('update_card', { id: card, tags: '' })
+    expect(service.getCard(card).tags).toBe('')
+    expect(asked()).toEqual([])
+    answerWith(true)
+    await call('undo_change', { token })
+    expect(service.getCard(card).tags).toBe('mine')
+  })
+
+  it('uses the spelling on disk where the file system ignores case', async () => {
+    notes = new CaseInsensitiveNotes(join(dir, 'notes'))
+    const intro = notes.createNote('Biology', 'Intro')
+    notes.write(intro, 'Mine')
+    const deck = addDeck('Cells')
+    service.moveDeckToFolder(deck, 'Biology', notes.tree())
+    await call('create_space', { path: 'Biology', empty: true })
+    await expect(call('write_note', { path: 'biology/INTRO', text: 'Other' })).rejects.toThrow(NOT_ALLOWED)
+    await expect(call('delete_item', { path: 'biology' })).rejects.toThrow(NOT_ALLOWED)
+    expect(asked().map((q) => q.text)).toEqual([
+      'This replaces the text of the note “Biology/Intro.md” (4 characters). BrainSpace does not keep the old text.',
+      'This moves the folder “Biology” with everything in it (1 note) to the Trash.'
+    ])
+    reply = (question) => {
+      notes.write(intro, 'Newer text')
+      questions.answer(question.id, true)
+    }
+    await expect(call('delete_item', { path: 'biology' })).rejects.toThrow('changed while')
+    expect(await call('rename_item', { path: 'biology', name: 'Life' })).toEqual({ path: 'Life' })
+    expect(Object.keys(readSpaces(service.settings().spaces))).toEqual(['Life'])
+    expect(service.folderOfDeck(deck)).toBe('Life')
+    answerWith(true)
+    await call('delete_item', { path: 'life' })
+    expect(trashed).toEqual([notes.absolute('Life')])
+    expect(readSpaces(service.settings().spaces)).toEqual({})
   })
 
   it('never asks on the server of the user', async () => {
@@ -431,7 +525,11 @@ describe('what is asked', () => {
     const user = await connectTo(url, token)
     try {
       const deck = addDeck('Biology')
+      const file = service.packDeck(media, deck, { progress: false }, '1.0.0')
       expect(await call('delete_deck', { deck_id: deck }, user)).toMatchObject({ deleted: 'Biology' })
+      const { undoToken } = await service.importDeckFile(media, file, { progress: false, deleteRemoved: [], takeTheirs: [], parentId: null })
+      await call('undo_change', { token: undoToken }, user)
+      expect(service.decks().some((d) => d.name === 'Biology')).toBe(false)
       expect(asked()).toEqual([])
     } finally {
       await user.close()

@@ -9,6 +9,7 @@ import { webAddress } from '../shared/links'
 import { allNotes, isWithin } from '../shared/notes'
 import { readSpaces, type Space, type SpaceGroup, type SpaceModule } from '../shared/spaces'
 import { decksInScope, existingItem, noteAt, spaceIn, type NotesAccess } from './mcpSpaces'
+import { checkUndo, type UndoKind } from './mcpUndo'
 import { quoted } from './pluginQuestions'
 import type { Service } from './service'
 
@@ -109,6 +110,13 @@ function losesContent(module: SpaceModule, given: ModuleFields): boolean {
 
 const moduleOf = (space: Space, id: string): SpaceModule | undefined => space.groups.flatMap((group) => group.modules).find((module) => module.id === id)
 
+const takingBack = (service: Service, kind: UndoKind, textOf: (token: number) => string) => ({ token, undo_token }: { token?: number; undo_token?: number }): ToolQuestion => {
+  const given = (token ?? undo_token)!
+  if (service.takesBackImport(given)) throw new Error('This token takes back an import, which only the user can do in BrainSpace')
+  checkUndo(service, kind, given)
+  return { wants: 'take back an earlier change', text: textOf(given), action: 'Take back', current: hashOf(service.replacedByUndo(given)) }
+}
+
 function cardQuestions(service: Service): Record<string, Ask> {
   const cardsWith = (ids: number[]): CardRecord[] => {
     const wanted = new Set(ids)
@@ -124,12 +132,15 @@ function cardQuestions(service: Service): Record<string, Ask> {
           current: hashOf(progressOf(cards))
         }
   const forgettingDecks = (decks: DeckInfo[]): ToolQuestion | null => forgetting(cardsWith(decks.flatMap((deck) => service.cardsForExport(deck.id).map((card) => card.id))))
-  const takingBack = ({ token, undo_token }: { token?: number; undo_token?: number }): ToolQuestion => ({
-    wants: 'take back an earlier change',
-    text: 'This takes back an earlier change. What was changed there since then can be lost.',
-    action: 'Take back',
-    current: hashOf(service.replacedByUndo((token ?? undo_token)!))
-  })
+  const cardsTakenBack = (token: number): string => {
+    const { ids, deck, onlyBookmarks } = service.cardsOfUndo(token)
+    const count = counted(ids.length, 'card')
+    if (deck !== undefined) return `This brings back the deleted deck ${quoted(deck)} with its ${count}.`
+    if (onlyBookmarks) return `This puts the bookmarks of ${count} back as they were before an earlier change.`
+    const cards = cardsWith(ids)
+    const named = cards.length > 0 && cards.length === ids.length ? cardsNamed(cards) : count
+    return `This puts ${named} back as before an earlier change, with text, tags, deck and progress. What was changed there since then is lost.`
+  }
 
   return {
     delete_deck: ({ deck_id }: { deck_id: number }) => {
@@ -152,7 +163,7 @@ function cardQuestions(service: Service): Record<string, Ask> {
       const replaced = replacedParts(card, given)
       const parts = Object.keys(replaced)
       if (parts.length === 0) return null
-      return { wants: 'change a card', text: `This replaces the ${joined(parts)} of ${cardsNamed([card])}. BrainSpace does not keep what was there.`, action: 'Replace', current: hashOf(replaced) }
+      return { wants: 'change a card', text: `This replaces the ${joined(parts)} of ${cardsNamed([card])}.`, action: 'Replace', current: hashOf(replaced) }
     },
     update_cards: ({ cards: entries }: { cards: unknown[] }) => {
       const given = entries.filter((entry): entry is CardFields & { id: number } => typeof (entry as { id?: unknown } | null)?.id === 'number')
@@ -174,12 +185,12 @@ function cardQuestions(service: Service): Record<string, Ask> {
       const which = weekly && only_date ? `the day ${quoted(only_date)} of the weekly event ${quoted(event.title)}` : weekly ? `every week of ${quoted(event.title)}` : `${quoted(event.title)} on ${event.date}`
       return { wants: 'delete a calendar event', text: `This deletes ${which} from the calendar.`, action: 'Delete', current: hashOf(event) }
     },
-    undo_change: takingBack,
-    undo_calendar_change: takingBack
+    undo_change: takingBack(service, 'cards', cardsTakenBack),
+    undo_calendar_change: takingBack(service, 'calendar', () => 'This puts the whole calendar back as it was before an earlier change. What was changed in it since then is lost.')
   }
 }
 
-function spaceQuestions(service: Service, access: NotesAccess, undo: Ask, forgetDecks: (ids: number[]) => ToolQuestion | null): Record<string, Ask> {
+function spaceQuestions(service: Service, access: NotesAccess, forgetDecks: (ids: number[]) => ToolQuestion | null): Record<string, Ask> {
   return {
     write_note: ({ path, text }: { path: string; text: string }) => {
       const notes = access.notes()
@@ -238,12 +249,12 @@ function spaceQuestions(service: Service, access: NotesAccess, undo: Ask, forget
       return { wants: 'change a widget of a space', text: `This replaces what is in the ${MODULE_NAMES[module.kind]} widget of the space ${quoted(path)}.`, action: 'Replace', current: hashOf(replaceableContent(module)) }
     },
     forget_in_space: ({ path, group_id }: { path: string; group_id?: string }) => forgetDecks(decksInScope(service, access.notes(), path, group_id).map((deck) => deck.id)),
-    undo_space_change: undo
+    undo_space_change: takingBack(service, 'spaces', () => 'This puts all spaces, the favorites and the whole calendar back as they were before an earlier change. What was changed in them since then is lost.')
   }
 }
 
 export function mcpQuestions(service: Service, access?: NotesAccess): Record<string, Ask> {
   const cards = cardQuestions(service)
   if (!access) return cards
-  return { ...cards, ...spaceQuestions(service, access, cards.undo_change, (deck_ids) => cards.forget_decks({ deck_ids } as never)) }
+  return { ...cards, ...spaceQuestions(service, access, (deck_ids) => cards.forget_decks({ deck_ids } as never)) }
 }
