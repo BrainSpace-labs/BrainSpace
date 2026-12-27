@@ -73,7 +73,8 @@ const preview: InstallPreview = {
   hasUi: true,
   installed: { version: '1.2.0', permissions: ['cards'] },
   newPermissions: ['network'],
-  newFullAccess: false
+  newFullAccess: false,
+  newProgram: false
 }
 const installed: InstallResult = { id: 'voice', name: 'Voice quiz', version: '1.3.0', updated: true, previousVersion: '1.2.0', ok: true }
 
@@ -454,6 +455,12 @@ describe('the plug-in manager', () => {
       api.pluginStage.mockResolvedValue({ ...preview, newPermissions: [], newFullAccess: true })
       await choose()
       expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Full access to the decks, cards and notes in BrainSpace')
+    })
+
+    it('says that the script of an update is newly an ordinary program', async () => {
+      api.pluginStage.mockResolvedValue({ ...preview, newPermissions: [], newProgram: true })
+      await choose()
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Its script is an ordinary program')
     })
 
     it('says so when there is no author, and marks nothing as new for a plug-in that is not an update', async () => {

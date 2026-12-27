@@ -932,6 +932,21 @@ describe('installing after a look', () => {
     expect(await manager.stage(folder)).toMatchObject({ newPermissions, newFullAccess })
   })
 
+  it.each([
+    ['leaves the sandbox', { api: 2, permissions: ['cards.read'] }, { api: 1, permissions: [] }, true],
+    ['gets its first script', { api: 1, main: undefined, extends: [], importFormats: undefined, exportFormats: undefined, mcpTools: undefined }, { api: 1 }, true],
+    ['stays outside the sandbox', { api: 1 }, { api: 2, permissions: ['files'] }, false],
+    ['moves into the sandbox', { api: 1 }, { api: 2, permissions: ['cards.read'] }, false]
+  ])('tells whether the script of an update that %s is newly an ordinary program, also with a window part', async (_what, before, after, newProgram) => {
+    const folder = source('fake-hooks')
+    writeFileSync(join(folder, 'ui.js'), '')
+    const original = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as object
+    withManifest(folder, { permissions: [], ui: 'ui.js', extends: ['study.outcome'], ...before })
+    await manager.install(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', permissions: [], ui: 'ui.js', extends: ['study.outcome'], ...after }))
+    expect(await manager.stage(folder)).toMatchObject({ newProgram, newFullAccess: false })
+  })
+
   it('rolls a staged update back when it fails its checks', async () => {
     await manager.install(source('fake-hooks'))
     const broken = source('fake-hooks', 'fake-hooks-v2')

@@ -25,9 +25,9 @@ export function InstallPluginDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
-  const { installed, newPermissions, newFullAccess, inPlace } = preview
+  const { installed, newPermissions, newFullAccess, newProgram, inPlace } = preview
   const limited = !preview.hasUi && runsInSandbox(preview.api, preview.hasBackend, preview.permissions)
-  const added = [...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => PERMISSIONS[p] ?? p)]
+  const added = [...(newProgram ? ['Its script is an ordinary program'] : []), ...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => PERMISSIONS[p] ?? p)]
 
   const cancel = (): void => {
     if (busy) return
