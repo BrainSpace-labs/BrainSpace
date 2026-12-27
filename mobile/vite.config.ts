@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
+import { strokeData } from '../strokeData.ts'
 
 // The mobile app's window (Capacitor, see capacitor.config.ts and docs/mobile.md): its own screens for studying
 // (mobile/src/ui, page mobile/index.html), built into out/mobile. The desktop window's modules it shows, such as a
@@ -26,7 +27,7 @@ export default defineConfig({
   base: './',
   // import.meta.env.MODE: the window knows it is the mobile app (platform.ts)
   mode: 'mobile',
-  plugins: [mobileBridgePlugin(), react()],
+  plugins: [mobileBridgePlugin(), react(), strokeData()],
   resolve: {
     alias: [
       { find: '@', replacement: path('../src/renderer/src') },

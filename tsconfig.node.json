@@ -26,6 +26,7 @@
     "allowImportingTsExtensions": true
   },
   "include": [
+    "strokeData.ts",
     "vite.config.ts",
     "mobile/vite.config.ts",
     "capacitor.config.ts",

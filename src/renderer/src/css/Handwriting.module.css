@@ -16,6 +16,7 @@
   .medium { --box: 8.6667rem; }
   .modelBoxes { --box: 6.6667rem; }
   .modelBoxes.small { --box: 4rem; }
+  .modelBoxes .numbers { display: none; }
 }
 .drawable { cursor: crosshair; touch-action: none; }
 .grid line { stroke: var(--muted); stroke-width: 0.5; stroke-dasharray: 2.5 2.5; opacity: 0.55; }
@@ -28,6 +29,13 @@
 .model { fill: var(--text); }
 .clear { fill: var(--accent); opacity: 0.45; }
 .faint { fill: var(--accent); opacity: 0.2; }
+.numbers text {
+  fill: var(--accent); stroke: var(--surface); stroke-width: 1.6; paint-order: stroke;
+  font-family: var(--ui-font); font-size: 7px; font-weight: 700; pointer-events: none;
+}
+.played { fill: var(--accent); }
+.writing { fill: none; stroke: var(--accent); stroke-width: 220; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 2; animation: write linear backwards; }
+@keyframes write { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .ink path { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2667rem; }

@@ -50,6 +50,9 @@ importers:
       fzstd:
         specifier: ^0.1.1
         version: 0.1.1
+      hanzi-writer-data:
+        specifier: 2.0.1
+        version: 2.0.1
       hash-wasm:
         specifier: 4.13.0
         version: 4.13.0
@@ -2606,6 +2609,9 @@ packages:
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+
+  hanzi-writer-data@2.0.1:
+    resolution: {integrity: sha512-nbQwM+MaryGoq7pBMIZLCd3lFq03nXuJuwku1+6UbjL58uU+9OULVcMkoNvNuJSoIV7f1bbPRfD4D/LQa5S7qg==}
 
   happy-dom@21.0.4:
     resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
@@ -6466,6 +6472,8 @@ snapshots:
   gopd@1.2.0: {}
 
   graceful-fs@4.2.12: {}
+
+  hanzi-writer-data@2.0.1: {}
 
   happy-dom@21.0.4:
     dependencies:

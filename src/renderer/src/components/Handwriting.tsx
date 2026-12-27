@@ -1,5 +1,5 @@
-import { EraserIcon, EyeIcon, Undo2Icon } from 'lucide-react'
-import { useRef, useState, type CSSProperties, type MutableRefObject, type PointerEvent } from 'react'
+import { EraserIcon, EyeIcon, PlayIcon, Undo2Icon } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type MutableRefObject, type PointerEvent } from 'react'
 import {
   HANDWRITING_STEPS,
   handwritingBoxes,
@@ -12,9 +12,12 @@ import {
   type HandwritingStart,
   type HandwritingStroke
 } from '../../../shared/handwriting'
+import { STROKE_TRANSFORM, medianPath, numberPlaces, playedStrokes, strokeTime, type StrokeData } from '../../../shared/strokeOrder'
 import styles from '../css/Handwriting.module.css'
 import { HintButton } from './HintButton'
 import { Button } from './shadcn/button'
+import { prefersReducedMotion } from '../motion'
+import { useStrokes } from '../strokes'
 import { useCheck } from './useCheck'
 
 type Drawing = readonly HandwritingStroke[]
@@ -29,6 +32,10 @@ const TASKS: Record<HandwritingHelp, string> = {
 }
 
 const TEMPLATES: Record<HandwritingHelp, Template> = { trace: 'clear', faint: 'faint', copy: null, peek: null, memory: null }
+
+const BEFORE_FIRST_MS = 500
+const BETWEEN_MS = 200
+const AFTER_LAST_MS = 1000
 
 const SIZE = 100
 const GLYPH = 84
@@ -50,7 +57,51 @@ function Grid({ width }: { width: number }) {
   )
 }
 
-function Glyph({ box, className }: { box: HandwritingBox; className: string }) {
+const StrokeGlyph = ({ order, className }: { order: StrokeData; className: string }) => (
+  <g className={className} transform={STROKE_TRANSFORM}>
+    {order.strokes.map((stroke, i) => (
+      <path key={i} d={stroke} />
+    ))}
+  </g>
+)
+
+const StrokeNumbers = ({ order }: { order: StrokeData }) => (
+  <g className={styles.numbers}>
+    {numberPlaces(order.medians).map(([x, y], i) => (
+      <text key={i} x={x} y={y} textAnchor="middle" dominantBaseline="central">
+        {i + 1}
+      </text>
+    ))}
+  </g>
+)
+
+function PlayedStrokes({ order, count }: { order: StrokeData; count: number }) {
+  const clip = `stroke${useId().replace(/\W/g, '')}`
+  if (count === 0) return null
+  const median = order.medians[count - 1]
+  return (
+    <g className={styles.played} transform={STROKE_TRANSFORM}>
+      {order.strokes.slice(0, count - 1).map((stroke, i) => (
+        <path key={i} d={stroke} />
+      ))}
+      <clipPath id={clip}>
+        <path d={order.strokes[count - 1]} />
+      </clipPath>
+      <path
+        key={count}
+        className={styles.writing}
+        d={medianPath(median)}
+        pathLength={1}
+        clipPath={`url(#${clip})`}
+        style={{ animationDuration: `${strokeTime(median)}ms` }}
+      />
+    </g>
+  )
+}
+
+function Glyph({ box, order, className }: { box: HandwritingBox; order: StrokeData | null | undefined; className: string }) {
+  if (order === undefined) return null
+  if (order) return <StrokeGlyph order={order} className={className} />
   const width = box.width * SIZE
   const letters = [...box.text].length
   const single = letters === 1
@@ -77,14 +128,18 @@ const Ink = ({ drawing }: { drawing: Drawing }) => (
   </g>
 )
 
-export function HandwritingModel({ text, lang }: { text: string; lang?: string }) {
+export function HandwritingModel({ text, lang, played = null }: { text: string; lang?: string; played?: number | null }) {
   const boxes = handwritingBoxes(text)
+  const orders = useStrokes(boxes.map((box) => box.text), lang)
+  const counts = playedStrokes(orders.map((order) => order?.strokes.length ?? 0), played)
   return (
     <div className={`${styles.boxes} ${styles.modelBoxes} ${sizeOf(boxes)}`} lang={lang} dir={handwritingDir(text)} role="img" aria-label={text}>
       {boxes.map((box, i) => (
         <svg key={i} className={styles.box} style={ratioOf(box)} viewBox={`0 0 ${box.width * SIZE} ${SIZE}`} aria-hidden="true">
           <Grid width={box.width * SIZE} />
-          <Glyph box={box} className={styles.model} />
+          <Glyph box={box} order={orders[i]} className={played === null ? styles.model : styles.faint} />
+          {orders[i] && <PlayedStrokes order={orders[i]} count={counts[i]} />}
+          {orders[i] && <StrokeNumbers order={orders[i]} />}
         </svg>
       ))}
     </div>
@@ -98,6 +153,8 @@ interface PenState {
 
 function DrawingBox({
   box,
+  order,
+  played,
   label,
   template,
   drawing,
@@ -107,6 +164,8 @@ function DrawingBox({
   onStroke
 }: {
   box: HandwritingBox
+  order: StrokeData | null | undefined
+  played: number
   label: string
   template: Template
   drawing: Drawing
@@ -163,7 +222,9 @@ function DrawingBox({
       onPointerCancel={(e) => end(e, false)}
     >
       <Grid width={width} />
-      {template && <Glyph box={box} className={template === 'clear' ? styles.clear : styles.faint} />}
+      {template && <Glyph box={box} order={order} className={template === 'clear' ? styles.clear : styles.faint} />}
+      {order && <PlayedStrokes order={order} count={played} />}
+      {order && template && !disabled && <StrokeNumbers order={order} />}
       <Ink drawing={current ? [...drawing, current] : drawing} />
     </svg>
   )
@@ -208,6 +269,7 @@ export function Handwriting({
   const [drawings, setDrawings] = useState<readonly Drawing[]>(blank)
   const [order, setOrder] = useState<readonly number[]>([])
   const [peeking, setPeeking] = useState(false)
+  const [played, setPlayed] = useState<number | null>(() => (start === 'new' && !prefersReducedMotion() ? 0 : null))
   const ownRef = useRef<(() => void) | null>(null)
   const pen = useRef<PenState>({ used: false, drawing: null })
 
@@ -217,10 +279,23 @@ export function Handwriting({
   const written = drawings.every((drawing) => drawing.length > 0)
   const started = order.length > 0
 
+  const orders = useStrokes(boxes.map((box) => box.text), lang)
+  const orderKnown = orders.some((known) => known)
+  const times = orders.flatMap((known) => known?.medians.map(strokeTime) ?? [])
+  const moreToPlay = played !== null && played < times.length
+  const pause = played === 0 ? BEFORE_FIRST_MS : (times[(played ?? 0) - 1] ?? 0) + (moreToPlay ? BETWEEN_MS : AFTER_LAST_MS)
+  const playing = played !== null && orders.every((known) => known !== undefined)
+  useEffect(() => {
+    if (!playing) return
+    const timer = setTimeout(() => setPlayed(moreToPlay ? played + 1 : null), pause)
+    return () => clearTimeout(timer)
+  }, [playing, played, moreToPlay, pause])
+
   const clear = (): void => {
     setDrawings(blank())
     setOrder([])
     setPeeking(false)
+    setPlayed(null)
   }
   const goTo = (next: number): void => {
     setAt(next)
@@ -245,15 +320,23 @@ export function Handwriting({
   const practise = (): void => {
     setFrom('new')
     goTo(0)
+    if (!prefersReducedMotion()) setPlayed(0)
   }
   useCheck(checkRef ?? ownRef, checked, written, next)
 
   const template: Template = checked || peeking ? 'faint' : TEMPLATES[step.help]
+  const withModel = checked || step.help === 'copy'
+  const playedHere = playedStrokes(orders.map((known) => known?.strokes.length ?? 0), withModel ? null : played)
+  const showStrokes = orderKnown && (
+    <Button variant="ghost" aria-pressed={played !== null} onClick={() => setPlayed(played === null ? 0 : null)}>
+      <PlayIcon size={18} /> Show strokes
+    </Button>
+  )
   return (
     <div className={styles.handwriting} lang={lang}>
       {!checked && (
         <div className={styles.task} role="status">
-          <span>{TASKS[step.help]}</span>
+          <span>{orderKnown && played !== null ? 'Watch how it is written' : TASKS[step.help]}</span>
           {steps.length > 1 && (
             <span className={styles.count}>
               Step {HANDWRITING_STEPS.indexOf(step) + 1} of {HANDWRITING_STEPS.length} · {done.length + 1} of {step.times}
@@ -262,25 +345,31 @@ export function Handwriting({
         </div>
       )}
       <div className={styles.sheet}>
-        {(checked || step.help === 'copy') && <HandwritingModel text={text} lang={lang} />}
+        {withModel && <HandwritingModel text={text} lang={lang} played={played} />}
         {(!checked || started) && (
           <div className={`${styles.boxes} ${sizeOf(boxes)}`} dir={handwritingDir(text)}>
             {boxes.map((box, i) => (
               <DrawingBox
                 key={i}
                 box={box}
+                order={orders[i]}
+                played={playedHere[i]}
                 label={`Drawing box ${i + 1} of ${boxes.length}`}
                 template={template}
                 drawing={drawings[i]}
                 disabled={checked}
                 pen={pen}
-                onStart={() => setPeeking(false)}
+                onStart={() => {
+                  setPeeking(false)
+                  setPlayed(null)
+                }}
                 onStroke={(stroke) => addStroke(i, stroke)}
               />
             ))}
           </div>
         )}
       </div>
+      {checked && showStrokes}
       {!checked && (
         <>
           <div className={styles.tools}>
@@ -290,6 +379,7 @@ export function Handwriting({
             <HintButton variant="ghost" size="icon" label="Clear" disabled={!started} onClick={clear}>
               <EraserIcon size={18} />
             </HintButton>
+            {step.help !== 'memory' && showStrokes}
             {step.help === 'peek' && (
               <Button variant="ghost" aria-pressed={peeking} onClick={() => setPeeking(!peeking)}>
                 <EyeIcon size={18} /> Peek

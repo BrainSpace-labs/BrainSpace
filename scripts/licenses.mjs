@@ -45,6 +45,7 @@ const electrobun = () => {
 const LICENSE_FILE = /^(licen[cs]e|copying|notice)(\.[a-z]+)?$/i
 
 const LICENSES_IN_FOLDERS = {
+  'hanzi-writer-data': ['ARPHICPL.TXT'],
   'pdfjs-dist': [
     'cmaps/LICENSE',
     'standard_fonts/LICENSE_FOXIT',

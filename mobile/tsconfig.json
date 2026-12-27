@@ -20,5 +20,5 @@
       "electrobun/view": ["../.hutch/devkit/api/browser/index.ts"]
     }
   },
-  "include": ["src", "../src/types", "../src/renderer/src/env.d.ts"]
+  "include": ["src", "../src/types", "../src/renderer/src/env.d.ts", "../src/renderer/src/strokeGroups.d.ts"]
 }

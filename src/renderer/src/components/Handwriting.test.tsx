@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HandwritingStart } from '../../../shared/handwriting'
 import { Handwriting } from './Handwriting'
 
@@ -145,4 +145,102 @@ it('keeps a palm and a second finger out of the other boxes too', () => {
   expect([ink(0), ink(1)]).toEqual([2, 0])
   draw(1, { pointerType: 'pen', pointerId: 5 })
   expect(ink(1)).toBe(1)
+})
+
+describe('the stroke order of a Chinese character', () => {
+  const showChinese = async (start: HandwritingStart, text = '水', checked = false, lang = 'zh'): Promise<void> => {
+    act(() => root.render(<Handwriting text={text} lang={lang} start={start} checked={checked} onDone={onDone} checkRef={checkRef} />))
+    await vi.waitFor(() => expect(button('Show strokes')).toBeDefined(), 10_000)
+  }
+  const numbers = (svg: Element): string[] => [...svg.querySelectorAll('text')].map((t) => t.textContent ?? '')
+  const model = (): SVGSVGElement[] => [...host.querySelectorAll<SVGSVGElement>('[role="img"][aria-label="水"] svg')]
+  const written = (svg: Element): number => svg.querySelectorAll('g:has(> clipPath) > path').length
+  const pass = (ms: number): void => act(() => void vi.advanceTimersByTime(ms))
+
+  afterEach(() => {
+    vi.useRealTimers()
+    delete document.documentElement.dataset.motion
+  })
+
+  it('numbers the strokes wherever the template or the model is shown', async () => {
+    await showChinese('new')
+    expect(numbers(boxes()[0])).toEqual(['1', '2', '3', '4'])
+    click('Skip step')
+    expect(numbers(boxes()[0])).toEqual(['1', '2', '3', '4'])
+    click('Skip step')
+    expect(numbers(boxes()[0])).toEqual([])
+    expect(numbers(model()[0])).toEqual(['1', '2', '3', '4'])
+    click('Skip step')
+    expect(numbers(boxes()[0])).toEqual([])
+    click('Skip step')
+    expect(host.textContent).toContain('from memory')
+    expect(host.querySelectorAll('svg text')).toHaveLength(0)
+    expect(button('Show strokes')).toBeUndefined()
+  })
+
+  it('plays the strokes one by one before the first tracing, then asks to trace', async () => {
+    await showChinese('new')
+    act(() => root.render(null))
+    act(() => root.render(<Handwriting text="水" lang="zh" start="known" checked={false} onDone={onDone} />))
+    vi.useFakeTimers()
+    click('Practise first')
+    expect(host.textContent).toContain('Watch how it is written')
+    expect(written(boxes()[0])).toBe(0)
+    const seen = new Set<number>()
+    for (let i = 0; i < 100 && !host.textContent.includes('Trace the template'); i++) {
+      pass(100)
+      seen.add(written(boxes()[0]))
+    }
+    expect([...seen]).toEqual([0, 1, 2, 3, 4])
+    expect(host.textContent).toContain('Trace the template')
+    expect(host.querySelector('clipPath')).toBeNull()
+  })
+
+  it('stops playing when the learner starts to draw, and plays again on request', async () => {
+    await showChinese('new')
+    expect(host.textContent).toContain('Watch how it is written')
+    draw()
+    expect(host.textContent).toContain('Trace the template')
+    vi.useFakeTimers()
+    click('Show strokes')
+    pass(600)
+    expect(written(boxes()[0])).toBe(1)
+    click('Show strokes')
+    expect(host.querySelector('clipPath')).toBeNull()
+  })
+
+  it('plays nothing by itself with reduced motion', async () => {
+    document.documentElement.dataset.motion = 'reduce'
+    await showChinese('new')
+    expect(host.textContent).toContain('Trace the template')
+    vi.useFakeTimers()
+    click('Show strokes')
+    pass(600)
+    expect(written(boxes()[0])).toBe(1)
+  })
+
+  it('plays on the model next to the finished drawing', async () => {
+    await showChinese('known', '水', true)
+    vi.useFakeTimers()
+    click('Show strokes')
+    pass(600)
+    expect(written(model()[0])).toBe(1)
+  })
+
+  it('gives every box its own outline to clip to', async () => {
+    await showChinese('known', '爸爸', true)
+    vi.useFakeTimers()
+    click('Show strokes')
+    for (let i = 0; i < 200 && host.querySelectorAll('clipPath').length < 2; i++) pass(100)
+    const ids = [...host.querySelectorAll('clipPath')].map((clip) => clip.id)
+    expect(new Set(ids).size).toBe(2)
+    for (const id of ids) expect(host.querySelector(`[clip-path="url(#${id})"]`)).not.toBeNull()
+  })
+
+  it('keeps the font’s template for Japanese and other scripts', async () => {
+    act(() => root.render(<Handwriting text="水" lang="ja" start="new" checked={false} onDone={onDone} />))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(numbers(boxes()[0])).toEqual(['水'])
+    expect(button('Show strokes')).toBeUndefined()
+  })
 })

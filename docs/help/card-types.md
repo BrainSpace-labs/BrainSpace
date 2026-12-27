@@ -82,6 +82,22 @@ A new card takes you through five steps in one sitting, with less help each time
 **Next** or [[↵]] goes on once every box has something in it. **Skip step** goes to the next step. If you end the
 session in the middle, the card stays new and starts from the beginning next time.
 
+For a Chinese character, BrainSpace first plays how it is written, stroke by stroke. Start drawing whenever you like: that
+stops it. The numbers on the template are the order of the strokes, and each one stands where its stroke begins (the small model on a phone has none). **Show
+strokes** plays them again, also next to your finished drawing. The order is there for 9574 simplified and traditional
+characters; Japanese cards and other scripts have the template only.
+
+Most characters follow the same few rules:
+
+| Rule | Example |
+| --- | --- |
+| Top before bottom | 三 |
+| Left before right | 你 |
+| Horizontal before vertical, where they cross | 十 |
+| Left-falling before right-falling | 八 |
+| Middle before the two sides | 小 |
+| Outside before inside, and the closing line last | 国 |
+
 After the last one, your writing is shown on top of the template, and you rate yourself. BrainSpace does not check the
 drawing, nor the order of the strokes.
 

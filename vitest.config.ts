@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { strokeData } from './strokeData.ts'
 
 // The tests run in Node, for the whole project (vite.config.ts is the window's build).
 export default defineConfig({
+  plugins: [strokeData()],
   resolve: { alias: [{ find: /^@\//, replacement: fileURLToPath(new URL('./src/renderer/src/', import.meta.url)) }] },
   test: {
     include: ['src/**/*.test.{ts,tsx}', 'mobile/src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs', 'plugins/**/*.test.{ts,tsx,mjs}'],

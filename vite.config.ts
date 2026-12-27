@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { strokeData } from './strokeData.ts'
 import { electrobunViteAliases } from './.hutch/devkit/api/config/electrobun-vite.ts'
 
 /** With BRAINSPACE_LICENSES set, writes there which packages the window's bundle took code from (scripts/licenses.mjs). */
@@ -35,7 +36,7 @@ export default defineConfig({
   root: 'src/renderer',
   // the app loads it from views://mainview/
   base: './',
-  plugins: [react(), ...bundledPackages(process.env.BRAINSPACE_LICENSES)],
+  plugins: [react(), strokeData(), ...bundledPackages(process.env.BRAINSPACE_LICENSES)],
   resolve: {
     alias: [
       ...electrobunViteAliases('.hutch/devkit'),
