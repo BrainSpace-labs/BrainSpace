@@ -300,10 +300,12 @@ export function registerSpaceTools(
         }
       case 'exam':
         return { kind: 'exam', title: input.title ?? '', date: input.date ?? null }
-      case 'plugin':
-        if (!(access.pluginBlocks?.() ?? []).some((b) => b.pluginId === input.plugin_id && b.id === input.block_id))
+      case 'plugin': {
+        const block = access.pluginBlocks?.().find((b) => b.pluginId === input.plugin_id && b.id === input.block_id)
+        if (!block)
           throw new Error(`No plug-in that is on offers the widget "${input.block_id}" of "${input.plugin_id}"; list_plugin_blocks shows them`)
-        return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id }
+        return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id, title: block.title, pluginName: block.pluginName }
+      }
       default:
         return { kind: input.kind }
     }
