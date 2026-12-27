@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { appTooOld } from '../../shared/plugins'
+import { appTooOld, runsInSandbox } from '../../shared/plugins'
 import { decodeVector, encodeVector, findPlugins, parseManifest, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
 import { copyFixture } from './pluginFixtures'
 
@@ -58,6 +58,58 @@ describe('findPlugins', () => {
     expect(() => parseManifest({ id: 'ok', name: 'x', version: '1', api: 1, main: 'm.js', methods: [{ id: 'm', label: 'M', input: 'image', download: 0 }] })).toThrow(
       'input'
     )
+  })
+})
+
+describe('permissions by api', () => {
+  const manifest = (api: number, permissions: unknown[]) => ({ id: 'perm', name: 'x', version: '1', main: 'm.js', api, permissions })
+
+  it('accepts the api 2 permissions, one per enforced channel group, and the statements', () => {
+    const names = ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'mcp', 'network', 'files', 'programs']
+    expect(parseManifest(manifest(2, names)).permissions).toEqual(names)
+  })
+
+  it('accepts the api 1 permissions as before', () => {
+    expect(parseManifest(manifest(1, ['cards', 'network', 'files', 'programs'])).permissions).toEqual(['cards', 'network', 'files', 'programs'])
+  })
+
+  it('refuses the api 1 name cards in an api 2 plug-in, and says which names api 2 has', () => {
+    expect(() => parseManifest(manifest(2, ['cards']))).toThrow('the permission “cards” is not part of api 2 (it has cards.read, cards.write, cards.delete, notes.read, notes.write, mcp, network, files, programs)')
+  })
+
+  it('refuses an api 2 name in an api 1 plug-in', () => {
+    expect(() => parseManifest(manifest(1, ['cards.read']))).toThrow('the permission “cards.read” is not part of api 1 (it has cards, network, files, programs)')
+    expect(() => parseManifest(manifest(1, ['mcp']))).toThrow('is not part of api 1')
+  })
+
+  it('still refuses a name that is not a permission at all', () => {
+    expect(() => parseManifest(manifest(2, ['cards.admin']))).toThrow('unknown permission “cards.admin”')
+  })
+})
+
+describe('the permission to connect to a host', () => {
+  const manifest = (permission: string, api = 2) => ({ id: 'perm', name: 'x', version: '1', main: 'm.js', api, permissions: [permission] })
+
+  it.each(['net:api.openai.com', 'net:a-b.example.co', 'net:xn--bcher-kva.example', 'net:1.example.com', 'net:local.example.com'])('accepts %s', (permission) => {
+    expect(parseManifest(manifest(permission)).permissions).toEqual([permission])
+  })
+
+  it.each([
+    'net:', 'net:example', 'net:*.example.com', 'net:*', 'net:example.com:443', 'net:example.com/v1', 'net:https://example.com', 'net:Example.com', 'net: example.com', 'net:example.com.',
+    'net:.example.com', 'net:a..example.com', 'net:-a.example.com', 'net:a-.example.com', 'net:a_b.example.com', 'net:me@example.com', 'net:bücher.example', 'net:\u0430pple.com',
+    'net:127.0.0.1', 'net:127.1', 'net:0x7f.0x1', 'net:example.0x7f', 'net:1.2.3.4.5', 'net:[::1]', 'net:::1', 'net:localhost', 'net:app.localhost', 'net:printer.local', 'net:metadata.google.internal',
+    `net:${'a'.repeat(64)}.com`, `net:${'a.'.repeat(126)}com`
+  ])('refuses %s', (permission) => {
+    expect(() => parseManifest(manifest(permission))).toThrow('must name one host on the internet')
+  })
+
+  it('needs api 2', () => {
+    expect(() => parseManifest(manifest('net:api.openai.com', 1))).toThrow('the permission “net:api.openai.com” needs api 2')
+  })
+
+  it('keeps the script in the sandbox, unless it also asks for more', () => {
+    expect(runsInSandbox(2, true, ['net:api.openai.com', 'cards.read'])).toBe(true)
+    expect(runsInSandbox(2, true, ['net:api.openai.com', 'network'])).toBe(false)
   })
 })
 

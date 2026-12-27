@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { checkImageAddress, downloadImage, readImage } from '../imageDownload'
+import { checkImageAddress, downloadImage, isLocal, readImage } from '../imageDownload'
 import { MAX_IMAGE_BYTES } from '../media'
 
 it('downloads only from the web, not from files or this computer or the local network', async () => {
@@ -8,6 +8,22 @@ it('downloads only from the web, not from files or this computer or the local ne
   for (const address of ['http://127.0.0.1:3917/x.png', 'http://localhost/x.png', 'http://[::1]/x.png', 'http://[::ffff:127.0.0.1]/x.png', 'http://10.0.0.8/x.png', 'http://192.168.1.1/x.png', 'http://169.254.169.254/latest', 'http://0.0.0.0/x.png'])
     await expect(downloadImage(address), address).rejects.toThrow('local network')
   await expect(checkImageAddress(new URL('https://93.184.215.14/x.png'))).resolves.toBeUndefined()
+})
+
+it.each([
+  ['64:ff9b::7f00:1', true],
+  ['64:ff9b::10.0.0.8', true],
+  ['64:ff9b::', true],
+  ['64:ff9b::5db8:d70e', false],
+  ['64:ff9b::808:0', false],
+  ['64:ff9b:1::a00:8', true],
+  ['2002:a00:8::1', true],
+  ['ff02::1', true],
+  ['224.0.0.251', true],
+  ['255.255.255.255', true],
+  ['2606:4700::1111', false]
+])('knows whether %s leads to the local network: %s', (address, expected) => {
+  expect(isLocal(address)).toBe(expected)
 })
 
 it('takes only images, and stops reading at the size limit', async () => {

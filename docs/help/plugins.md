@@ -7,8 +7,9 @@ connected through MCP. Features that need an
 account or a program outside BrainSpace, such as the voice quiz, come as plug-ins too:
 without them, nothing of them shows in the app.
 
-> **Only install plug-ins from people you trust.** A plug-in is a program. Once it is installed, it can do anything
-> you can do on this computer: read and change your files, use the internet and start other programs. BrainSpace's
+> **Only install plug-ins from people you trust.** A plug-in is a program. Unless BrainSpace says that it runs in a
+> sandbox, it can do anything you can do on this computer once it is installed: read and change your files, use the
+> internet and start other programs. BrainSpace's
 > checks find plug-ins that crash or break the app, not plug-ins that are harmful. More on this in
 > [Install only from people you trust](help:plugins#install-only-from-people-you-trust).
 
@@ -20,27 +21,44 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 - **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
 - After you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
-  you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it says it
-  does, and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes
-  from.
+  you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it can
+  do in BrainSpace, what it says it does, and that BrainSpace has not checked it. Read it, and install the plug-in only
+  if you trust where it comes from.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
-  version says it does that the old one did not. If the new version fails its checks, the old version is put back
-  and the manager says so.
+  version can do in BrainSpace, or says it does, that the old one could not or did not say, and each host it can newly
+  connect to. If the new version fails its checks, the old version is put back and the manager says so.
+- A plug-in that was **copied into the plug-ins folder or changed there** by something other than BrainSpace does not
+  run until you agree. The manager shows **Needs your agreement**. Click **Review…** to see the same information as when
+  installing, with what is new since you last agreed, and then **Agree and run**. If you do not agree, it stays off.
 - **Uninstall…** removes a plug-in. Tick **Also delete its data** to remove its settings and files too; without it
   they are kept in case you install the plug-in again. Your decks and cards are never removed with a plug-in.
 
 ## Install only from people you trust
 
-A plug-in's script is an ordinary program, started by BrainSpace with your rights. These things are worth knowing:
+A plug-in can have a script, which works in the background, and a part in the window. These things are worth knowing:
 
-- **What a plug-in "says it does" is its own claim.** The manager shows it (reading and changing your cards,
-  connecting to the internet, reading and writing files, running other programs) so that you can decide. BrainSpace
-  does not enforce it: a plug-in can do more than it says.
+- **Some scripts run in a sandbox.** Such a script cannot reach your files or other programs, nor the internet
+  except as the next point says. In BrainSpace it can do only what the manager lists, and use what the plug-ins it needs
+  offer it. A script runs in the sandbox when the plug-in is made for this version and does not say that it uses the
+  internet, files or other programs.
+- **A script in the sandbox can connect to the hosts the manager lists**, for example **Connect to api.example.com**,
+  and to no others. BrainSpace makes the encrypted connection for it. The script can send there whatever it can read,
+  such as your cards if it may read them, so install it only if you trust these hosts too.
+- **Every other script is an ordinary program**, started by BrainSpace with your rights. The manager and the
+  confirmation say so.
+- **A plug-in's permissions limit only its script, not its window part.** For a plug-in made for this version,
+  BrainSpace refuses the calls of its script to your decks, cards and notes or to its tools that it did not declare. Its
+  window part is not limited yet, and a script outside the sandbox can still read your files. A plug-in made for an older
+  version of BrainSpace has full access to your decks, cards and notes, and the manager says so.
+- **What a plug-in "says it does" is its own claim.** The manager lists it under **Says it also** (connecting to the
+  internet, reading and writing files, running other programs) so that you can decide. BrainSpace does not enforce it:
+  a plug-in that says one of these things runs outside the sandbox and can do more than it says.
 - **The checks do not protect you from a harmful plug-in.** They find plug-ins that crash, hang or break features of
   BrainSpace. A plug-in made to do harm can pass them.
 - **A plug-in's parts in the window run inside BrainSpace's own window**, with the same access to your decks and
   cards as the app has.
-- **A plug-in can change files**, including its own and other plug-ins'.
+- **A plug-in whose script is outside the sandbox can change files**, including its own and other plug-ins'. BrainSpace asks
+  you before it runs changed files, but a plug-in made to do harm can get around that.
 - **Settings of a plug-in are stored in the plug-in's folder** (`plugin-data` next to your database), unencrypted; on
   macOS and Linux only your user account can read them (on Windows your profile folder's permissions apply). Secrets
   such as an API key are kept in your system's keychain instead. If the keychain cannot keep one (it is locked, or
@@ -60,21 +78,32 @@ Each plug-in is listed with its name, version, author and description, and with:
 
 - **Hooks into**: the parts of the app it extends, for example a page, a widget on the start page or an import
   format.
-- **What it says it does**: what the plug-in says it does on your computer. This is its own statement, not something
-  BrainSpace checks or enforces.
-- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, or **Waiting for another
-  plug-in** (see below).
+- **What it can do**: **May do in BrainSpace** lists what BrainSpace checks for its script, such as reading your cards
+  or connecting to a host; a plug-in with a window part is shown with full access, because that part is not limited
+  yet. **Says it also** lists
+  what the plug-in says it does on your computer, which BrainSpace does not check; it is left out for a plug-in that is
+  only a script in the sandbox. The manager also says whether the script runs in a sandbox. A plug-in made for an older version
+  is shown with full access to your decks, cards and notes.
+- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, **Waiting for another
+  plug-in** (see below), or **Needs your agreement** (its files were copied in or changed outside BrainSpace).
 - **Needs** and **Needed by**: shown when a plug-in works together with others (see below).
 - **Menu items**: the items the plug-in adds to the **Plug-ins** menu, with their shortcuts and a **Run** button (see
   below).
 - **The switch**: turns it on or off. Turning a plug-in on checks it first.
 - **Last check**: each step of its latest check with its result and time, and the error if a step failed.
 - **Errors while it ran**: problems it caused after it was turned on.
-- **Reload** (reads the plug-in's files again, restarts it and checks it; this also happens by itself when its files change) and **Uninstall…**.
+- **Reload** (reads the plug-in's files again, restarts it and checks it; in developer mode this also happens by itself when its files change) and **Uninstall…**.
 
 Updating a plug-in you switched off leaves it off. A plug-in that BrainSpace turned off because it failed is turned on
 again when its update passes the check. A plug-in can name the oldest version of BrainSpace it works with; an older
 BrainSpace refuses to install it and says so.
+
+## Developer mode
+
+**Developer mode**, below the list, is for people who write plug-ins. It is off at first. While it is on, plug-ins that
+were copied in or changed outside BrainSpace run without asking you, and a changed plug-in is loaded again by itself.
+When you turn it off, plug-ins that changed meanwhile stop until you agree to them. The switch is only for this
+computer: it is not synced.
 
 ## Plug-ins that need other plug-ins
 

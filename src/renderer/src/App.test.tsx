@@ -301,6 +301,28 @@ it('gives a plug-in its value once the space is made, and keeps the space when t
   logged.mockRestore()
 })
 
+it('takes the message about a plug-in away when the app no longer has it', async () => {
+  const listeners = new Set<() => void>()
+  let notices: object[] = [{ id: 'papers', name: 'Study Papers', reason: 'It changed', at: 1 }]
+  Object.assign(window.api, {
+    pluginNotices: () => Promise.resolve(notices),
+    onPluginsChanged: (tell: () => void) => {
+      listeners.add(tell)
+      return () => listeners.delete(tell)
+    }
+  })
+  act(() => root.unmount())
+  root = createRoot(host)
+  await act(() => Promise.resolve(root.render(<App />)))
+  expect(host.textContent).toContain('Study Papers was turned off')
+  notices = []
+  await act(async () => {
+    listeners.forEach((tell) => tell())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  expect(host.textContent).not.toContain('Study Papers was turned off')
+})
+
 it('shows a space in the background of a plug-in while the plug-in is on, and in its own color otherwise', async () => {
   const backgrounds = [{ id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa833' }, dark: { background: '#14162e', ink: '#c9ccff40' } }]
   const listeners = new Set<() => void>()
