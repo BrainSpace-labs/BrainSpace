@@ -289,6 +289,13 @@ describe('the plug-in manager', () => {
     expect(host.textContent).not.toContain('Checked by BrainSpace')
   })
 
+  it('says that an api 2 plug-in without any code may do nothing, whatever it declares', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, hasUi: false, hasBackend: false, permissions: ['cards.read', 'network'] }])
+    await show()
+    const block = [...host.querySelectorAll('h4')].find((h) => h.textContent === 'May do in BrainSpace')!.parentElement!
+    expect(block.textContent).toBe('May do in BrainSpaceNothing')
+  })
+
   it('does not say that a plug-in without any code has full access', async () => {
     api.plugins.mockResolvedValue([{ ...failed, hasUi: false, hasBackend: false, permissions: [] }])
     await show()
