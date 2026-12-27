@@ -24,6 +24,7 @@ interface OpenQuestion {
 
 export class PluginQuestions {
   private open: OpenQuestion[] = []
+  private timer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly show: (question: PluginQuestion | null) => boolean,
@@ -39,10 +40,8 @@ export class PluginQuestions {
     return new Promise((resolve) => {
       const id = randomUUID()
       const deny = (): void => this.close((open) => open.question.id === id, false)
-      const timer = setTimeout(deny, this.timeout)
       signal.addEventListener('abort', deny, { once: true })
       const finish = (allowed: boolean): void => {
-        clearTimeout(timer)
         signal.removeEventListener('abort', deny)
         resolve(allowed)
       }
@@ -72,6 +71,9 @@ export class PluginQuestions {
   }
 
   private showCurrent(): void {
-    if (!this.show(this.current()) && this.open.length > 0) this.denyAll()
+    clearTimeout(this.timer)
+    const question = this.current()
+    if (question) this.timer = setTimeout(() => this.answer(question.id, false), this.timeout)
+    if (!this.show(question) && question) this.denyAll()
   }
 }

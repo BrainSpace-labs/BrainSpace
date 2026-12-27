@@ -314,6 +314,35 @@ it('keeps the answer to a question out of reach of plug-in scripts', async () =>
   expect(answered).not.toHaveBeenCalled()
 })
 
+it('gives each question its full time from when it is shown', async () => {
+  vi.useFakeTimers()
+  try {
+    const seen: (string | null)[] = []
+    const waiting = new PluginQuestions((question) => {
+      seen.push(question?.title ?? null)
+      return true
+    }, 100)
+    const { signal } = new AbortController()
+    const ask = (title: string): Promise<boolean> => waiting.ask('helper', { title, text: '', action: 'Delete' }, signal)
+    const first = ask('first')
+    const second = ask('second')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await first).toBe(false)
+    expect(seen).toEqual(['first', 'second'])
+    await vi.advanceTimersByTimeAsync(99)
+    expect(waiting.current()?.title).toBe('second')
+    waiting.answer(waiting.current()!.id, true)
+    expect(await second).toBe(true)
+
+    const third = ask('third')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await third).toBe(false)
+    expect(waiting.current()).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('quotes names as one short line that cannot end the quotation', () => {
   expect(quoted('Bio\n\u202elogy” is fine')).toBe('“Bio logy\' is fine”')
   expect(quoted('a'.repeat(100))).toBe(`“${'a'.repeat(30)}…${'a'.repeat(29)}”`)

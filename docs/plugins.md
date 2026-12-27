@@ -188,15 +188,15 @@ names the plug-in and what would be lost. It asks before:
 
 `backend.host('mcp')` answers with `asksUser: true` next to `url` and `token` in every version that asks. With it, leave
 out a question of your own for these tools, or the user is asked twice; an older app does not have it, so ask yourself
-there. The app waits up to 2 minutes for an answer, and longer when several questions wait, so give such a call more
-time than that.
+there. The app shows one question at a time and waits up to 2 minutes for each, so give such a call more time than that.
 
 It does not ask for reading, adding, tags, renaming, moving, suspending, bookmarks, due dates, colors or options, for a
 note's new text that still contains all of the old one, or for tools that plug-ins add. The user's own MCP server never
 asks.
 
-A call waits for the answer, for up to 2 minutes, so give your MCP client a longer timeout than that (many stop after
-60 seconds). One question shows at a time, and the wait for its turn counts. Without a yes the tool does not run and
+A call waits for the answer, for up to 2 minutes from when the question is shown, so give your MCP client a longer
+timeout than that (many stop after 60 seconds). One question shows at a time, so a call can also have to wait for the
+questions before its own. Without a yes the tool does not run and
 answers with an error (`isError`) that starts with "The user did not allow this". That is so for a no, no answer in
 time, no window, a closed request, and a plug-in or app that stops. If what the tool would change was changed during the
 question, the tool does not run either, and the error says so. `update_cards` asks once for all its cards.
