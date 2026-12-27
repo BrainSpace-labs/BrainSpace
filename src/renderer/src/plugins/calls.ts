@@ -2,7 +2,16 @@ import type { BrainSpaceApi } from '../../../shared/api'
 import { CALENDAR_SETTING, readCalendarEvents } from '../../../shared/calendar'
 import type { PluginCalls, PluginSpace } from '../../../shared/pluginUi'
 import { readSpaces } from '../../../shared/spaces'
+import { openWithType } from '../openWith'
 import { reloadSetting } from '../settings'
+
+const DOCUMENT_TYPES = new Set([
+  ...['.pdf', '.docx', '.xlsx', '.pptx', '.pages', '.numbers', '.key'],
+  ...['.txt', '.md', '.rtf', '.csv'],
+  ...['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic'],
+  ...['.mp3', '.m4a', '.wav', '.ogg', '.flac'],
+  ...['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi']
+])
 
 function isWebAddress(url: string): boolean {
   try {
@@ -16,6 +25,11 @@ function isWebAddress(url: string): boolean {
 function webAddress(url: string): string {
   if (!isWebAddress(url)) throw new Error(`A plug-in may only open a web address (http or https), not ${JSON.stringify(url)}`)
   return url
+}
+
+function documentPath(path: string): string {
+  if (!DOCUMENT_TYPES.has(openWithType(path, false))) throw new Error(`A plug-in may only open documents, text, images, audio and video, not ${JSON.stringify(path)}`)
+  return path
 }
 
 function spacesOf(stored: unknown): Record<string, PluginSpace> {
@@ -44,7 +58,7 @@ export function pluginCallsOf(app: BrainSpaceApi): PluginCalls {
     noteTree: () => app.noteTree(),
     saveNoteFile: (folder, name, file) => app.saveNoteFile(folder, name, file),
     saveNoteImage: (path, mediaType, base64) => app.saveNoteImage(path, mediaType, base64),
-    openNoteFile: (path) => app.openNoteFile(path),
+    openNoteFile: async (path) => app.openNoteFile(documentPath(path)),
     spaces: async () => spacesOf((await app.settings()).spaces),
     calendarEntries: async () => readCalendarEvents((await app.settings())[CALENDAR_SETTING]),
     changeCalendarEntries: async (change) => {

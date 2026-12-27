@@ -75,6 +75,20 @@ describe('the calls a window module gets', () => {
     expect(app.openExternal).toHaveBeenCalledTimes(2)
   })
 
+  it('open only files of a known document type', async () => {
+    const { app, calls } = callsWith()
+    const opened = ['Uni/sheet.pdf', 'Uni/Essay.DOCX', 'Uni/setup.exe.pdf', 'v1.2/notes.txt', 'photo.jpeg', 'talk.mp3', 'lecture.mp4']
+    for (const path of opened) await calls.openNoteFile(path)
+    expect(app.openNoteFile.mock.calls).toEqual(opened.map((path) => [path]))
+    const refused = [
+      'run.bat', 'run.BAT', 'tool.jar', 'setup.exe', 'setup.msi', 'run.sh', 'run.command', 'Tool.app', 'app.desktop', 'link.lnk', 'link.url', 'script.js', 'script.ps1',
+      'page.html', 'drawing.svg', 'macro.docm', 'macro.xlsm', 'old.doc', 'files.zip',
+      'sheet.pdf.bat', 'run.bat.', 'run.bat ', 'sheet.pdf.', 'sheet.pdf ', 'sheet.pdf/', 'sheet.pdf/run', 'Makefile', 'pdf', 'Uni', ''
+    ]
+    for (const path of refused) await expect(calls.openNoteFile(path), path).rejects.toThrow('may only open documents')
+    expect(app.openNoteFile).toHaveBeenCalledTimes(opened.length)
+  })
+
   it('give the spaces with their groups and modules, as far as a plug-in needs them', async () => {
     const space = {
       color: 'plain',
