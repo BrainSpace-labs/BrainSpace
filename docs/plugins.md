@@ -581,7 +581,8 @@ when the app changes; keep such use small and in one place.
 
 **Permissions by api.** An `api: 2` plug-in declares any of `cards.read` (read decks and cards), `cards.write` (change
 them), `cards.delete` (delete decks and cards), `notes.read`, `notes.write` (write notes, and create notes and folders)
-and `mcp` (use the MCP server). BrainSpace checks each of them on the calls of the script to the app (4.5). It also
+and `mcp` (use the MCP server, whose tools can read, change and delete the user's data). BrainSpace checks each of them
+on the calls of the script to the app (4.5). It also
 accepts `network`, `files` and `programs`, which are statements only (section 2). Each permission stands alone: for
 example `cards.write` does not allow reading. An `api: 1` plug-in declares `cards`, `network`, `files` or `programs`.
 `cards` means full access to the decks, cards and notes; nothing is checked, and the plug-in may call every channel of

@@ -59,7 +59,7 @@ export const PERMISSIONS = {
   'cards.delete': 'Delete your decks and cards',
   'notes.read': 'Read your notes',
   'notes.write': 'Write your notes, and create notes and folders',
-  mcp: 'Use BrainSpace’s tools through its internal MCP server',
+  mcp: 'Read, change and delete your data with BrainSpace’s tools (its internal MCP server)',
   cards: 'Says it reads and changes your decks and cards, and may read notes and write over their text',
   network: 'Says it connects to the internet',
   files: 'Says it reads and writes files on this computer',
