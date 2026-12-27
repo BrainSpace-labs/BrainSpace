@@ -25,6 +25,7 @@ let now: number
 let isLive: boolean
 let server: FakeSpaceServer
 let sync: SyncController
+let store: Store
 let service: Service
 let say: (kind: string, data?: string) => void
 let followed: (readonly string[] | null)[]
@@ -67,7 +68,7 @@ beforeEach(async () => {
     listed++
     return list.call(this)
   })
-  const store = new Store(join(dir, 'ada.db'))
+  store = new Store(join(dir, 'ada.db'))
   service = new Service(store)
   const notes = new Notes(join(dir, 'notes'))
   mkdirSync(notes.root, { recursive: true })
@@ -96,6 +97,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await sync.stop()
+  store.close()
   vi.restoreAllMocks()
   if (isLiveBefore) Object.defineProperty(ServerTransport.prototype, 'isLive', isLiveBefore)
   rmSync(dir, { recursive: true, force: true })
