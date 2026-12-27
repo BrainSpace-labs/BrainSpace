@@ -857,6 +857,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     own code to decode the base64 of an import, for example.
   - `main` must be one JavaScript file. Every other `import` is refused, also of the plug-in's own files, with a message
     that names the module; `plugins/lib/build.mjs` bundles everything into one file.
+  - A promise that fails with nobody handling it is not reported, unlike outside the sandbox: a request that waits for
+    it only fails with "did not answer in time". Handle the errors of async code you do not `await`, for example in a
+    `setTimeout`.
   - It may use 64 MB of memory, work for 2 seconds without a pause (`await` a `setTimeout` between the parts of longer
     work; awaiting something that is already there is not a pause), send the app 16 MB and 10,000 messages a second, and
     have 1,000 timers at a time. One timer too many throws an error. Going over one of the other limits ends the
