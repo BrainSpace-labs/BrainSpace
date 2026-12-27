@@ -21,7 +21,6 @@ import {
   appTooOld,
   parseManifest
 } from '../shared/plugins'
-import { blockedReason, type BlockedPlugin } from '../shared/pluginRegistry'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginBackgroundGroup } from '../shared/pluginBackgrounds'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
@@ -78,7 +77,6 @@ export interface PluginManagerOptions {
 }
 
 const DEFAULT_TIMING: PluginTiming = { checks: {}, hooks: {}, windowMs: 20_000, requestMs: 120_000, stagedMs: 600_000 }
-const BLOCK_LIST_MAX_AGE = 24 * 60 * 60 * 1000
 const STRIKES_TO_TURN_OFF = 5
 const RUNTIME_ERRORS_KEPT = 20
 const UPLOAD_MS = 600_000
@@ -562,7 +560,6 @@ export class PluginManager implements Hooks {
   stage(files: string | Uint8Array, source: InstallSource = 'local'): Promise<InstallPreview> {
     return Promise.resolve().then(() => {
       const plugin = this.unpack(files)
-      this.refuseBlocked(plugin)
       const token = randomUUID()
       const timer = setTimeout(() => this.discardStaged(token), this.timing.stagedMs)
       timer.unref?.()
@@ -610,34 +607,6 @@ export class PluginManager implements Hooks {
   }
 
   // --- checking and turning off ---
-
-  blockListDue(now = Date.now()): boolean {
-    return this.entries.size > 0 && now - this.state.blockList.checkedAt >= BLOCK_LIST_MAX_AGE
-  }
-
-  setBlocked(blocked: BlockedPlugin[]): Promise<void> {
-    this.state.setBlockList({ checkedAt: Date.now(), blocked })
-    return this.exclusive(() => {
-      for (const entry of this.entries.values()) {
-        const check = this.blockedCheck(entry)
-        if (check && this.isOn(entry.id)) this.turnOff(entry, check)
-      }
-      this.changed()
-    })
-  }
-
-  private blockedCheck(entry: Entry): PluginCheck | null {
-    const { checkedAt, blocked } = this.state.blockList
-    const error = entry.plugin && blockedReason(blocked, entry.plugin.manifest)
-    return error ? { at: checkedAt, ok: false, steps: [], error } : null
-  }
-
-  private refuseBlocked({ manifest, dir }: StagedPlugin): void {
-    const error = blockedReason(this.state.blockList.blocked, manifest)
-    if (!error) return
-    rmSync(dir, { recursive: true, force: true })
-    throw new Error(`${manifest.name} ${manifest.version} cannot be installed. ${error}`)
-  }
 
   /** Checks a plug-in and starts it once what it requires is live; until then it waits. Starts the plug-ins that waited for it. */
   private async load(entry: Entry, cause: AppReadyEvent['reason']): Promise<boolean> {
@@ -688,8 +657,6 @@ export class PluginManager implements Hooks {
     const plugin = entry.plugin
     if (!plugin) return this.problemCheck(entry)
     this.deactivate(entry)
-    const blocked = this.blockedCheck(entry)
-    if (blocked) return blocked
     entry.checking = true
     entry.strikes = 0
     this.state.markLoading(entry.id)
@@ -1014,7 +981,6 @@ export class PluginManager implements Hooks {
   }
 
   private async put(staged: StagedPlugin): Promise<InstallResult> {
-    this.refuseBlocked(staged)
     const { manifest } = staged
     const id = manifest.id
     this.appVersion = await this.readAppVersion()
@@ -1106,8 +1072,7 @@ export class PluginManager implements Hooks {
     const m = entry.plugin?.manifest
     const enabled = this.isOn(entry.id) && !entry.problem
     const waiting = this.isWaiting(entry)
-    const blocked = this.blockedCheck(entry)
-    const status: PluginStatus = blocked ? 'blocked' : entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : waiting ? 'waiting' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
+    const status: PluginStatus = entry.checking || entry.awaitingWindow ? 'checking' : entry.live ? 'ok' : waiting ? 'waiting' : !enabled ? (entry.check && !entry.check.ok ? 'failed' : 'disabled') : 'checking'
     return {
       id: entry.id,
       name: m?.name ?? entry.id,
@@ -1119,7 +1084,7 @@ export class PluginManager implements Hooks {
       permissions: m?.permissions ?? [],
       enabled,
       status,
-      check: blocked ?? entry.check,
+      check: entry.check,
       runtimeErrors: entry.runtimeErrors,
       mcpTools: m?.mcpTools.map((t) => t.name) ?? [],
       importFormats: m?.importFormats ?? [],

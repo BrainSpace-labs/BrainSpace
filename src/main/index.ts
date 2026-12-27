@@ -14,7 +14,7 @@ import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
 import { SPACE_EXTENSION } from '../shared/spaceFile'
-import { ankiImporter, appVersion, createHandlers, type Handlers } from './handlers'
+import { ankiImporter, createHandlers, type Handlers } from './handlers'
 import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
@@ -29,7 +29,6 @@ import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
 import { PluginManager } from './pluginManager'
-import { PluginRegistry } from './pluginRegistry'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
@@ -109,11 +108,6 @@ const plugins = new PluginManager({
   runtime: process.execPath,
   secrets: systemSecrets('BrainSpace plug-ins'),
   appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
-})
-const registry = new PluginRegistry({
-  appVersion,
-  url: process.env.BRAINSPACE_PLUGIN_REGISTRY,
-  onBlocked: (blocked) => void plugins.setBlocked(blocked)
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
@@ -256,7 +250,7 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, registry, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...appleCalendarHandlers(service),
   ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined) }),
   // the buttons of the app's own title bar (Linux)
@@ -363,14 +357,6 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
-
-const refreshBlockList = (): void => {
-  if (plugins.blockListDue()) registry.list().catch((error) => console.error('Loading the blocked plug-ins failed', error))
-}
-if (!smokeTest) {
-  setTimeout(refreshBlockList, 5_000)
-  setInterval(refreshBlockList, 60 * 60_000)
-}
 
 const remind = (): void => {
   try {
