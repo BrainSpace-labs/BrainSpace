@@ -2,6 +2,7 @@ import type { BrainSpaceApi } from '../../../shared/api'
 import { CALENDAR_SETTING, readCalendarEvents } from '../../../shared/calendar'
 import type { PluginCalls, PluginSpace } from '../../../shared/pluginUi'
 import { readSpaces } from '../../../shared/spaces'
+import { reloadSettings } from '../settings'
 
 function isWebAddress(url: string): boolean {
   try {
@@ -46,6 +47,9 @@ export function pluginCallsOf(app: BrainSpaceApi): PluginCalls {
     openNoteFile: (path) => app.openNoteFile(path),
     spaces: async () => spacesOf((await app.settings()).spaces),
     calendarEntries: async () => readCalendarEvents((await app.settings())[CALENDAR_SETTING]),
-    changeCalendarEntries: (change) => app.changeCalendarEvents(change)
+    changeCalendarEntries: async (change) => {
+      await app.changeCalendarEvents(change)
+      await reloadSettings()
+    }
   }
 }

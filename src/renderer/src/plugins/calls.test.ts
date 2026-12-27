@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi, Heatmap, StudySession } from '../../../shared/api'
-import type { CalendarEvent } from '../../../shared/calendar'
+import { applyCalendarChange, type CalendarChange, type CalendarEvent } from '../../../shared/calendar'
+import { updateCalendar } from '../calendarStore'
+import { loadSettings } from '../settings'
 import { pluginCallsOf } from './calls'
 
 const session = { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: false } as StudySession
@@ -30,6 +32,8 @@ const callsWith = (settings?: Record<string, unknown>) => {
   const app = fakeApp(settings)
   return { app, calls: pluginCallsOf(app as unknown as BrainSpaceApi) }
 }
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('the calls a window module gets', () => {
   it('reach the matching function of the app with their arguments, and return its answer', async () => {
@@ -103,5 +107,28 @@ describe('the calls a window module gets', () => {
     const change = { upsert: [exam], remove: ['old'] }
     await calls.changeCalendarEntries(change)
     expect(app.changeCalendarEvents).toHaveBeenCalledWith(change)
+  })
+
+  it('let a later calendar edit by the user keep what a plug-in changed', async () => {
+    const own = { ...exam, id: 'own' }
+    const fromPlugin = { ...exam, id: 'plugin' }
+    const fromUser = { ...exam, id: 'user' }
+    const stored: Record<string, unknown> = { calendar: [own] }
+    const app = {
+      settings: () => Promise.resolve({ ...stored }),
+      setSetting: (key: string, value: unknown) => {
+        stored[key] = value
+        return Promise.resolve()
+      },
+      changeCalendarEvents: async (change: CalendarChange) => {
+        await Promise.resolve()
+        stored.calendar = applyCalendarChange(stored.calendar, change)
+      }
+    }
+    vi.stubGlobal('window', { api: app })
+    await loadSettings()
+    await pluginCallsOf(app as unknown as BrainSpaceApi).changeCalendarEntries({ upsert: [fromPlugin], remove: [] })
+    updateCalendar((events) => [...events, fromUser])
+    expect(stored.calendar).toEqual([own, fromPlugin, fromUser])
   })
 })
