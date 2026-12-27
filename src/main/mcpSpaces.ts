@@ -120,14 +120,14 @@ export function spaceIn(service: Service, path: string): Space {
 }
 
 export function existingItem(notes: Notes, path: string): string {
-  if (existsSync(notes.absolute(path))) return path
-  if (existsSync(notes.absolute(`${path}.md`))) return `${path}.md`
+  const item = notes.onDisk(path) ?? notes.onDisk(`${path}.md`)
+  if (item !== null) return item
   throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
 }
 
 export function noteAt(notes: Notes, path: string): string {
-  const note = path.toLowerCase().endsWith(NOTE_EXTENSION) ? path : `${path}${NOTE_EXTENSION}`
-  if (existsSync(notes.absolute(note)) && statSync(notes.absolute(note)).isFile()) return note
+  const note = notes.onDisk(path.toLowerCase().endsWith(NOTE_EXTENSION) ? path : `${path}${NOTE_EXTENSION}`)
+  if (note !== null && statSync(notes.absolute(note)).isFile()) return note
   if (existsSync(notes.absolute(path))) throw new Error(`"${path}" is not a note`)
   throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
 }
