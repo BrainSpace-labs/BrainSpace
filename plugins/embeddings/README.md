@@ -7,7 +7,9 @@ model, instead of by the words they share. It is not part of the app; see `specs
   (Apache-2.0), int8, about 120 MB, 50+ languages including German and English. Downloaded into `models/` the first
   time the user picks it, after the app asked; embedding never uses the network.
 - Runtime: [transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0) with ONNX Runtime (MIT).
-- Size: about 65 MB for one system and processor, plus the model.
+- Size: about 50 MB for one system and processor, about 230 MB for all of them (an 83 MB `.bsplugin`), plus the model.
+- transformers.js loads the image library `sharp` when it starts, which has a build per system. The plug-in reads only
+  text, so the build puts an empty stand-in in its place.
 
 ## Build and try it
 
@@ -18,6 +20,15 @@ node plugins/embeddings/build.mjs data/plugins/embeddings
 builds it for this computer into `pnpm dev`'s data folder, where the app finds it: the card graph then offers
 "Compare by › Meaning (Sentence-BERT)". Without an argument it builds into `build/plugins/embeddings`. Building
 again into the same folder keeps a downloaded model.
+
+## Pack it for others
+
+```sh
+node plugins/embeddings/build.mjs --pack
+```
+
+also writes `build/plugins/embeddings.bsplugin`: one file for macOS, Windows and Linux, each on arm64 and x64, without
+the model. It is installed with Settings › Plug-ins › Install from file….
 
 ## Protocol
 

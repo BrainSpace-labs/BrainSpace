@@ -29,13 +29,13 @@ system (#9).
 - `src/main/graphMethods.ts`: the methods on offer, falling back to words, and a newer request stopping an older one
   (also its comparing threads).
 - `plugins/embeddings/`: the plug-in itself, transformers.js (Apache-2.0) and ONNX Runtime (MIT) with
-  `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0, int8). Built per system by its `build.mjs` (about
-  65 MB plus the model); its README has how to build, try and measure it.
+  `Xenova/paraphrase-multilingual-MiniLM-L12-v2` (Apache-2.0, int8). Built by its `build.mjs`, for this
+  computer or, with `--pack`, as one `.bsplugin` for all systems; its README has how to build, try and measure it.
 
 ## Still to do
 
 - Installing and removing plug-ins from Settings (for now: build it into `data/plugins/embeddings` for `pnpm dev`).
-- Building the plug-in per system in CI and publishing it with checksums.
+- Publishing the packed plug-in as a release of its own repository, so that the plug-in registry can list it.
 
 ## Out of scope
 
