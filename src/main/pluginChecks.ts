@@ -25,6 +25,7 @@ import { serviceHandlers, type Handlers } from './serviceHandlers'
 export interface CheckOptions {
   /** The program that runs the plug-in's script (the tests use Node). */
   runtime?: string
+  sandbox?: string
   /** How long the script may take to start and answer, in ms. */
   processMs?: number
   /** How long the whole battery on the core may take. */
@@ -283,6 +284,7 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
       const handlers = scratchHandlers(scratch.service, hooks)
       const running = new PluginProcess(plugin, {
         runtime: options.runtime,
+        sandbox: options.sandbox,
         mayStart: options.mayStart,
         timeoutMs: processMs,
         idleMs: 0,

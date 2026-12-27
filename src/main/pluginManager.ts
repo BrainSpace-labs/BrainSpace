@@ -10,6 +10,7 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
+  type PluginAccess,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -19,7 +20,8 @@ import {
   appTooOld,
   grantedPermissions,
   hasFullAccess,
-  parseManifest
+  parseManifest,
+  runsInSandbox
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginBackgroundGroup } from '../shared/pluginBackgrounds'
@@ -71,6 +73,7 @@ export interface PluginManagerOptions {
   revokeMcp?: (pluginId: string) => void
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
+  sandbox?: string
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
   secrets?: SecretStore | null
   appVersion?: () => Promise<string | null>
@@ -121,6 +124,8 @@ const HELD = 'It was copied in or changed outside BrainSpace and does not run un
 const CHANGED_AGAIN = 'The files of this plug-in changed again. Close this and review it once more.'
 
 const accessOf = ({ api, permissions, main, ui }: PluginManifest) => ({ api, permissions, hasBackend: !!main, hasUi: !!ui })
+
+const isProgram = ({ api, hasBackend, permissions }: PluginAccess): boolean => hasBackend && !runsInSandbox(api, hasBackend, permissions)
 
 const agreementTo = (dir: string, manifest: PluginManifest): PluginAgreement => ({
   hash: contentHash(dir, manifest),
@@ -792,7 +797,7 @@ export class PluginManager implements Hooks {
     this.changed()
     let check: PluginCheck
     try {
-      check = await runPluginChecks(plugin, { runtime: this.o.runtime, mayStart: () => this.stillAgreed(entry), ...this.timing.checks })
+      check = await runPluginChecks(plugin, { runtime: this.o.runtime, sandbox: this.o.sandbox, mayStart: () => this.stillAgreed(entry), ...this.timing.checks })
     } catch (e) {
       check = { at: Date.now(), ok: false, steps: [{ name: 'core', ok: false, error: `The check itself failed: ${reason(e)}`, ms: 0 }], error: `The check itself failed: ${reason(e)}` }
     }
@@ -836,6 +841,7 @@ export class PluginManager implements Hooks {
     })
     return new PluginProcess(plugin, {
       runtime: this.o.runtime,
+      sandbox: this.o.sandbox,
       timeoutMs: this.timing.requestMs,
       ...(keepAlive ? { idleMs: 0 } : {}),
       env: { BRAINSPACE_PLUGIN_ID: id, BRAINSPACE_PLUGIN_DATA: this.settings.dir(id), BRAINSPACE_MEDIA_DIR: this.o.mediaDir },
@@ -1105,7 +1111,8 @@ export class PluginManager implements Hooks {
       hasUi: !!manifest.ui,
       installed: current ? { version: current.version, permissions: current.permissions } : null,
       newPermissions: manifest.permissions.filter((p) => !before.includes(p)),
-      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current))
+      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current)),
+      newProgram: isProgram(accessOf(manifest)) && !(current && isProgram(current))
     }
   }
 

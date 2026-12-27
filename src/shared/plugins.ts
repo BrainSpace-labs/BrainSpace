@@ -95,6 +95,10 @@ export function grantedPermissions(plugin: PluginAccess): Permission[] {
   return plugin.permissions.filter((permission) => plugin.hasBackend || !isEnforcedPermission(permission))
 }
 
+export function runsInSandbox(api: number, hasScript: boolean, permissions: readonly Permission[]): boolean {
+  return hasScript && api >= 2 && permissions.every(isEnforcedPermission)
+}
+
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
 export interface McpToolSpec {
   name: string
@@ -698,6 +702,7 @@ export interface InstallPreview {
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
   newFullAccess: boolean
+  newProgram: boolean
   inPlace?: boolean
 }
 

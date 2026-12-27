@@ -15,6 +15,9 @@ import { installMessage, Plugins } from './Plugins'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+const SANDBOX_NOTE = 'Its script runs in a sandbox: it cannot reach your files, the internet or other programs.'
+const PROGRAM_NOTE = 'Its script is an ordinary program: it can do anything you can do on this computer.'
+
 const failed: PluginInfo = {
   id: 'voice',
   name: 'Voice quiz',
@@ -70,7 +73,8 @@ const preview: InstallPreview = {
   hasUi: true,
   installed: { version: '1.2.0', permissions: ['cards'] },
   newPermissions: ['network'],
-  newFullAccess: false
+  newFullAccess: false,
+  newProgram: false
 }
 const installed: InstallResult = { id: 'voice', name: 'Voice quiz', version: '1.3.0', updated: true, previousVersion: '1.2.0', ok: true }
 
@@ -325,6 +329,7 @@ describe('the plug-in manager', () => {
     api.plugins.mockResolvedValue([{ ...failed, permissions: ['cards', 'network'] }])
     await show()
     expect(host.textContent).toContain('Full access to the decks, cards and notes in BrainSpace.')
+    expect(host.textContent).toContain(PROGRAM_NOTE)
     expect(host.textContent).not.toContain('Checked by BrainSpace')
   })
 
@@ -342,11 +347,33 @@ describe('the plug-in manager', () => {
     expect(host.textContent).not.toContain('Full access')
   })
 
-  it('says that an api 2 plug-in without a window part is refused other calls, and what it could still do', async () => {
+  it('says that a script outside the sandbox is refused other calls, and what it could still do', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, hasUi: false, permissions: ['cards.read', 'files'] }])
+    await show()
+    expect(host.textContent).toContain(PROGRAM_NOTE)
+    expect(host.textContent).toContain('BrainSpace refuses other calls of its script, but the script could read BrainSpace’s files directly.')
+    expect(host.textContent).toContain('Says it reads and writes files on this computer')
+    expect(host.textContent).not.toContain('Its window part is not limited yet')
+    expect(host.textContent).not.toContain('sandbox')
+  })
+
+  it('says that a script in the sandbox can do only what is listed', async () => {
     api.plugins.mockResolvedValue([{ ...failed, api: 2, hasUi: false, permissions: ['cards.read'] }])
     await show()
-    expect(host.textContent).toContain('BrainSpace refuses other calls of its script. The plug-in is still a program and could read BrainSpace’s files directly.')
-    expect(host.textContent).not.toContain('Its window part is not limited yet')
+    expect(host.textContent).toContain(SANDBOX_NOTE)
+    expect(host.textContent).toContain('Read your decks and cards')
+    expect(host.textContent).not.toContain('Full access')
+    expect(host.textContent).not.toContain('Says it also')
+    expect(host.textContent).not.toContain('ordinary program')
+  })
+
+  it('does not call a plug-in limited whose script runs in the sandbox but which has a window part', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, permissions: ['cards.read'] }])
+    await show()
+    expect(host.textContent).toContain('Full access to the decks, cards and notes in BrainSpace.')
+    expect(host.textContent).toContain('Its script runs in a sandbox. Its window part is not limited yet. These permissions apply to its script only:')
+    expect(host.textContent).not.toContain(SANDBOX_NOTE)
+    expect(host.textContent).toContain('Says it also')
   })
 
   it('shows no permission block for a plug-in whose manifest cannot be read', async () => {
@@ -409,10 +436,31 @@ describe('the plug-in manager', () => {
       expect(dialog().textContent).not.toContain('Checked by BrainSpace')
     })
 
+    it('warns that a plug-in is a program unless all of it runs in the sandbox', async () => {
+      const sandboxed = { ...preview, api: 2, permissions: ['cards.read'] as const, hasUi: false, hasBackend: true }
+      const warnsFor = async (staged: object): Promise<boolean> => {
+        api.pluginStage.mockResolvedValue(staged)
+        await choose()
+        const warned = dialog().textContent.includes('A plug-in is a program.')
+        await act(() => Promise.resolve(inDialog('Cancel').click()))
+        return warned
+      }
+      expect(await warnsFor(sandboxed)).toBe(false)
+      expect(await warnsFor({ ...sandboxed, hasUi: true })).toBe(true)
+      expect(await warnsFor({ ...sandboxed, permissions: ['cards.read', 'network'] })).toBe(true)
+      expect(await warnsFor({ ...sandboxed, api: 1, permissions: [] })).toBe(true)
+    })
+
     it('says that an update gains full access', async () => {
       api.pluginStage.mockResolvedValue({ ...preview, newPermissions: [], newFullAccess: true })
       await choose()
       expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Full access to the decks, cards and notes in BrainSpace')
+    })
+
+    it('says that the script of an update is newly an ordinary program', async () => {
+      api.pluginStage.mockResolvedValue({ ...preview, newPermissions: [], newProgram: true })
+      await choose()
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Its script is an ordinary program')
     })
 
     it('says so when there is no author, and marks nothing as new for a plug-in that is not an update', async () => {

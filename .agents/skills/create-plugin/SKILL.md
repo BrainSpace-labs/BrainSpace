@@ -24,8 +24,9 @@ From the user's request decide, and say in a few lines before writing code:
   declared script point without a handler fails the process check.
 - **`permissions`** (with `api: 2`): only what the plug-in uses of `cards.read`, `cards.write`, `cards.delete`,
   `notes.read`, `notes.write` and `mcp`, which the app checks for the script's calls (section 4.5 names the one each
-  channel needs), and every one of `network`, `files`, `programs` it uses. They are shown to the user before install, so
-  do not leave one out.
+  channel needs), and every one of `network`, `files`, `programs` it uses. A script that declares none of these three runs
+  in a sandbox without files, network, programs, `Buffer` or `process.env` (section 4.5), so leave them out unless the
+  script needs them. They are shown to the user before install.
 - If the request needs something listed in section 3 of `docs/plugins.md` (for example deleting or renaming notes,
   being told about sync or undo, changing a card's difficulty), say so and propose what is possible instead. Do not change the app's plug-in host unless the
   user asks for that.

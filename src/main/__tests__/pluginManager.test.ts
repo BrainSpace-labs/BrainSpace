@@ -11,7 +11,7 @@ import { packFolder } from '../pluginInstall'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
-import { copyFixture, turnOnDeveloperMode } from './pluginFixtures'
+import { backendModule, copyFixture, turnOnDeveloperMode } from './pluginFixtures'
 
 let root: string
 let store: Store
@@ -457,6 +457,27 @@ describe('hooks while the app runs', () => {
     await answerCard(service, manager, ids[4], 3, 100)
     expect(info('hangs-when-live')).toMatchObject({ enabled: false, status: 'failed' })
     expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1])
+  })
+
+  it.each([
+    ['before', 1500],
+    ['after', 5000]
+  ])('counts an endless loop in the sandbox once per answer when the app gives up %s the sandbox does', async (_when, filter) => {
+    manager = create({ checks: slowRunnerTiming.checks, hooks: { notify: filter, filter } })
+    const folder = install('hangs-when-live')
+    const manifest = join(folder, 'plugin.json')
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"api": 1', '"api": 2'))
+    const loop = "async () => { if (!(await backend.host('paths')).data.includes('brainspace-check-')) for (;;); }"
+    const points = ['study.rating', 'study.beforeAnswer', 'study.outcome', 'study.afterAnswer']
+    writeFileSync(join(folder, 'main.mjs'), `${backendModule()}\nconst backend = serve({ ${points.map((point) => `'${point}': ${loop}`).join(', ')} })`)
+    await start()
+    const ids = [card('A'), card('B')]
+    for (const [i, id] of ids.entries()) {
+      await answerCard(service, manager, id, 3, 100)
+      expect(info('hangs-when-live').runtimeErrors).toHaveLength(i + 1)
+    }
+    expect(info('hangs-when-live')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1])
   })
 
   it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {
@@ -909,6 +930,21 @@ describe('installing after a look', () => {
     await manager.install(folder)
     writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', ui: undefined, extends: ['study.outcome'], ...after }))
     expect(await manager.stage(folder)).toMatchObject({ newPermissions, newFullAccess })
+  })
+
+  it.each([
+    ['leaves the sandbox', { api: 2, permissions: ['cards.read'] }, { api: 1, permissions: [] }, true],
+    ['gets its first script', { api: 1, main: undefined, extends: [], importFormats: undefined, exportFormats: undefined, mcpTools: undefined }, { api: 1 }, true],
+    ['stays outside the sandbox', { api: 1 }, { api: 2, permissions: ['files'] }, false],
+    ['moves into the sandbox', { api: 1 }, { api: 2, permissions: ['cards.read'] }, false]
+  ])('tells whether the script of an update that %s is newly an ordinary program, also with a window part', async (_what, before, after, newProgram) => {
+    const folder = source('fake-hooks')
+    writeFileSync(join(folder, 'ui.js'), '')
+    const original = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as object
+    withManifest(folder, { permissions: [], ui: 'ui.js', extends: ['study.outcome'], ...before })
+    await manager.install(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', permissions: [], ui: 'ui.js', extends: ['study.outcome'], ...after }))
+    expect(await manager.stage(folder)).toMatchObject({ newProgram, newFullAccess: false })
   })
 
   it('rolls a staged update back when it fails its checks', async () => {

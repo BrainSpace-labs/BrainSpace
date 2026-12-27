@@ -20,6 +20,7 @@ import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import { hidingMessageContents } from './messageLogs'
 import type { NotesAccess } from './mcpSpaces'
+import { helperPath } from './native'
 import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
 import { DiskLibrary } from './library'
@@ -95,6 +96,8 @@ const emit = (name: string, payload?: unknown): void => {
 // the application menu lists the menu items of the plug-ins that work: it is built again when they change
 let refreshMenu = (): void => {}
 
+const pluginSandbox = helperPath('plugin-sandbox', 'pluginSandbox.mjs') ?? undefined
+
 // plug-ins (specs/plugins.md): installed into <data dir>/plugins, checked each time they load, and the app's hooks while on
 const plugins = new PluginManager({
   pluginsDir: join(dataDir, 'plugins'),
@@ -108,6 +111,7 @@ const plugins = new PluginManager({
   mcpEndpoint: (pluginId: string): Promise<McpEndpoint | null> => internalMcp.endpoint(pluginId),
   revokeMcp: (pluginId: string) => internalMcp.revoke(pluginId),
   runtime: process.execPath,
+  sandbox: pluginSandbox,
   secrets: systemSecrets('BrainSpace plug-ins'),
   appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
 })
@@ -124,7 +128,7 @@ const mediaServer = await startMediaServer(
   windowUrl
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), { mayStart: (plugin) => plugins.mayRun(plugin.manifest.id) }, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), { sandbox: pluginSandbox, mayStart: (plugin) => plugins.mayRun(plugin.manifest.id) }, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 
