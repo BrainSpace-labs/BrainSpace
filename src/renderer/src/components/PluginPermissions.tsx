@@ -45,7 +45,7 @@ export function PluginPermissions({
             ))}
           </ul>
         )}
-        {!fullAccess && enforced.length === 0 && <span className="muted small">Nothing</span>}
+        {!fullAccess && !(limitsScript && enforced.length > 0) && <span className="muted small">Nothing</span>}
       </div>
       {(hasUi || !sandboxed) && (
         <div>

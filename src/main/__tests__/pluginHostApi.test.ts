@@ -134,6 +134,20 @@ describe('permissions of api 2', () => {
     expect(service.getCard(card.id).suspended).toBe(false)
   })
 
+  it('returns the card types of a card only to a script that may read cards', async () => {
+    const service = new Service(new Store(join(dir, 'variants.db')))
+    const deck = service.createDeck('Biology', null)
+    const card = service.addCard({ deckId: deck.id, front: 'a', back: 'b', tags: '' })
+    const all = service.addCardVariants(card.id, [{ type: 'typed', question: 'Secret?', answer: 'Yes' }])
+    ctx.handlers = () => serviceHandlers(service, { notify: () => {} } as never)
+    const addNone = (api: number, permissions: Permission[], id = card.id): Promise<unknown> => hostHandler('demo', { ...ctx, api, permissions })('invoke', ['cards:addVariants', id, []])
+    expect(all).toHaveLength(1)
+    expect(await addNone(2, ['cards.write'])).toEqual([])
+    expect(await addNone(2, ['cards.write'], card.id + 1)).toBeNull()
+    expect(await addNone(2, ['cards.write', 'cards.read'])).toEqual(all)
+    expect(await addNone(1, [])).toEqual(all)
+  })
+
   it('keeps the other host calls open, since the permissions cover calls to the app', async () => {
     expect(await withPermissions([])('paths', [])).toEqual({ data: join(dir, 'plugin-data', 'demo'), media: join(dir, 'media') })
   })
@@ -156,7 +170,7 @@ describe('hostHandler', () => {
   })
 
   it('refuses channels outside the allowlist without calling them', async () => {
-    for (const channel of ['settings:set', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
+    for (const channel of ['settings:set', 'plugin:setDeveloperMode', 'plugin:install', 'files:open', 'decks:setDashboard', 'cards:addX', 'xcards:add', 'cards:add\n', 7]) {
       await expect(host('invoke', [channel])).rejects.toThrow('A plug-in may not call')
     }
     expect(calls).toEqual([])

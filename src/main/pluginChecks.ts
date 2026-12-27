@@ -34,6 +34,7 @@ export interface CheckOptions {
   hookMs?: number
   /** Where the scratch folders are made. */
   scratchRoot?: string
+  mayStart?: () => boolean
 }
 
 export const CHECK_TIMES = { processMs: 15_000, coreMs: 30_000, hookMs: 5_000 }
@@ -284,6 +285,7 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
       const running = new PluginProcess(plugin, {
         runtime: options.runtime,
         sandbox: options.sandbox,
+        mayStart: options.mayStart,
         timeoutMs: processMs,
         idleMs: 0,
         env: { BRAINSPACE_PLUGIN_ID: manifest.id, BRAINSPACE_PLUGIN_DATA: scratch.settings.dir(manifest.id), BRAINSPACE_MEDIA_DIR: scratch.media.dir },
