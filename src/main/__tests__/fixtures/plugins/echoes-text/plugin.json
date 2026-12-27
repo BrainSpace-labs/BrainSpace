@@ -1,0 +1,7 @@
+{
+  "id": "echoes-text",
+  "name": "Echoes text",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "main.mjs"
+}
