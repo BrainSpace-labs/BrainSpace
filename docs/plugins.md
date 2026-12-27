@@ -193,7 +193,13 @@ there. The app shows one question at a time and waits up to 2 minutes for each, 
 
 It does not ask for reading, adding, tags, renaming, moving, suspending, bookmarks, due dates, colors or options, for a
 note's new text that still contains all of the old one, or for tools that plug-ins add. The user's own MCP server never
-asks.
+asks. Two kinds of change replace something without a question, because the answer has an `undo_token` that takes them
+back:
+
+- changing a calendar event with `update_calendar_event`, or the title or date of the exam that an exam countdown
+  shows with `update_space_module`;
+- changing the title of a to-do list or a link in a space, or setting and clearing the ticks of a to-do list, with
+  `update_space_module`. It still asks when the text of an entry would be lost.
 
 A call waits for the answer, for up to 2 minutes from when the question is shown, so give your MCP client a longer
 timeout than that (many stop after 60 seconds). One question shows at a time, so a call can also have to wait for the
