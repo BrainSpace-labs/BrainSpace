@@ -140,6 +140,7 @@ pnpm's version is pinned by `packageManager` in package.json; Bun comes with Ele
   changing either, update them there (`scripts/update-assets.sh` in the server's repository). Styles that only the
   app uses stay in `styles.css`
 - `plugins/embeddings/` - the optional "Meaning" plug-in (Sentence-BERT), not part of the app; see its README
+- `src/shared/cardSearch.ts` - which cards a search finds and in what order, by each word; `src/main/searchFieldCache.ts` keeps the cards' cleaned text between searches
 - `src/shared/csv.ts` - CSV/TSV import and export
 - `src/shared/rpc.ts`, `wire.ts` - the messages between the main process and the window (bytes as base64)
 - `src/renderer/` - React UI; `bridge.ts` makes `window.api` from the RPC
