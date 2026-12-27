@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DownloadIcon, ExternalLinkIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react'
 import type { RegistryPlugin } from '../../../shared/pluginRegistry'
-import { permissionLabel, type InstallPreview, type PluginInfo } from '../../../shared/plugins'
+import { permissionLabel, type PluginInfo } from '../../../shared/plugins'
 import { isNewer, parseVersion } from '../../../shared/version'
 import styles from '../css/PluginBrowser.module.css'
-import { useRun } from '../hooks'
-import { errorMessage, type Notify } from '../util'
+import { errorMessage } from '../util'
 import { formatSize } from './DeckFileDialogs'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { Badge } from './shadcn/badge'
@@ -18,12 +17,10 @@ function matches(plugin: RegistryPlugin, query: string): boolean {
   return query.toLowerCase().split(/\s+/).every((word) => text.includes(word))
 }
 
-export function PluginBrowser({ installed, notify, onStaged }: { installed: readonly PluginInfo[]; notify: Notify; onStaged: (preview: InstallPreview) => void }) {
-  const run = useRun(notify)
+export function PluginBrowser({ installed, downloading, disabled, onDownload }: { installed: readonly PluginInfo[]; downloading: string | null; disabled: boolean; onDownload: (id: string) => void }) {
   const [plugins, setPlugins] = useState<RegistryPlugin[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [downloading, setDownloading] = useState<string | null>(null)
 
   const load = useCallback(() => {
     window.api
@@ -36,10 +33,6 @@ export function PluginBrowser({ installed, notify, onStaged }: { installed: read
   const retry = (): void => {
     setError(null)
     load()
-  }
-  const download = (id: string): void => {
-    setDownloading(id)
-    void run(async () => onStaged(await window.api.pluginStageFromRegistry(id))).finally(() => setDownloading(null))
   }
 
   if (error) {
@@ -78,8 +71,8 @@ export function PluginBrowser({ installed, notify, onStaged }: { installed: read
           plugin={plugin}
           installed={installed.find(({ id }) => id === plugin.id) ?? null}
           downloading={downloading === plugin.id}
-          disabled={downloading !== null}
-          onDownload={() => download(plugin.id)}
+          disabled={disabled}
+          onDownload={() => onDownload(plugin.id)}
         />
       ))}
     </div>

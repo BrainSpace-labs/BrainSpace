@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { RegistryPlugin } from '../../../shared/pluginRegistry'
-import type { InstallPreview, PluginInfo } from '../../../shared/plugins'
+import type { PluginInfo } from '../../../shared/plugins'
 import { PluginBrowser } from './PluginBrowser'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -24,13 +24,11 @@ const voice: RegistryPlugin = {
   unavailable: null
 }
 const atlas: RegistryPlugin = { ...voice, id: 'atlas', name: 'Atlas', author: 'Bo', description: 'Maps.', tags: [], permissions: [] }
-const preview = { token: 't', id: 'voice' } as InstallPreview
 
 let host: HTMLElement
 let root: Root
 let api: Record<string, ReturnType<typeof vi.fn>>
-let onStaged: ReturnType<typeof vi.fn<(preview: InstallPreview) => void>>
-let notify: ReturnType<typeof vi.fn<(message: string) => void>>
+let onDownload: ReturnType<typeof vi.fn<(id: string) => void>>
 
 beforeEach(() => {
   host = document.createElement('div')
@@ -38,12 +36,10 @@ beforeEach(() => {
   root = createRoot(host)
   api = {
     pluginRegistry: vi.fn(() => Promise.resolve([atlas, voice])),
-    pluginStageFromRegistry: vi.fn(() => Promise.resolve(preview)),
     openExternal: vi.fn(() => Promise.resolve())
   }
   window.api = api as unknown as BrainSpaceApi
-  onStaged = vi.fn()
-  notify = vi.fn()
+  onDownload = vi.fn()
 })
 
 afterEach(() => {
@@ -51,8 +47,8 @@ afterEach(() => {
   host.remove()
 })
 
-const show = async (installed: Partial<PluginInfo>[] = []): Promise<void> => {
-  await act(() => Promise.resolve(root.render(<PluginBrowser installed={installed as PluginInfo[]} notify={notify} onStaged={onStaged} />)))
+const show = async (installed: Partial<PluginInfo>[] = [], downloading: string | null = null): Promise<void> => {
+  await act(() => Promise.resolve(root.render(<PluginBrowser installed={installed as PluginInfo[]} downloading={downloading} disabled={downloading !== null} onDownload={onDownload} />)))
   await act(() => Promise.resolve())
 }
 const button = (name: string): HTMLButtonElement | undefined =>
@@ -60,13 +56,12 @@ const button = (name: string): HTMLButtonElement | undefined =>
 const click = (name: string): Promise<void> => act(() => Promise.resolve(button(name)!.click()))
 const names = (): (string | null)[] => [...host.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))
 
-it('lists the plug-ins and hands a downloaded one over for the confirmation', async () => {
+it('lists the plug-ins and asks for the download of the chosen one', async () => {
   await show()
   expect(names()).toEqual(['Atlas', 'Voice quiz'])
   expect(host.textContent).toContain('Says it connects to the internet')
   await click('Install Voice quiz')
-  expect(api.pluginStageFromRegistry).toHaveBeenCalledWith('voice')
-  expect(onStaged).toHaveBeenCalledWith(preview)
+  expect(onDownload).toHaveBeenCalledWith('voice')
 })
 
 it('finds plug-ins by every word in name, author, description or tags', async () => {
@@ -132,11 +127,9 @@ it('shows why the registry did not load, and tries again', async () => {
   expect(names()).toEqual(['Atlas', 'Voice quiz'])
 })
 
-it('reports a failed download and offers it again', async () => {
-  api.pluginStageFromRegistry.mockRejectedValue(new Error('not the one listed'))
-  await show()
-  await click('Install Voice quiz')
-  expect(notify).toHaveBeenCalledWith('not the one listed', 'error')
-  expect(onStaged).not.toHaveBeenCalled()
-  expect(button('Install Voice quiz')!.disabled).toBe(false)
+it('shows which plug-in is being downloaded and offers no other meanwhile', async () => {
+  await show([], 'voice')
+  expect(button('Install Voice quiz')!.textContent).toContain('Downloading…')
+  expect(button('Install Voice quiz')!.disabled).toBe(true)
+  expect(button('Install Atlas')!.disabled).toBe(true)
 })

@@ -78,6 +78,7 @@ const preview: InstallPreview = {
   newFullAccess: false,
   newProgram: false
 }
+const listed = { id: 'voice', name: 'Voice quiz', version: '1.3.0', author: 'Ada', description: '', tags: [], extends: [], permissions: [], repository: 'https://github.com/someone/voice', size: 1, deprecated: false, unavailable: null }
 const installed: InstallResult = { id: 'voice', name: 'Voice quiz', version: '1.3.0', updated: true, previousVersion: '1.2.0', ok: true }
 
 let host: HTMLElement
@@ -111,12 +112,18 @@ afterEach(() => {
   host.remove()
 })
 
-const show = async (): Promise<void> => {
-  await act(() => Promise.resolve(root.render(<Plugins notify={vi.fn()} />)))
+const show = async (notify = vi.fn()): Promise<void> => {
+  await act(() => Promise.resolve(root.render(<Plugins notify={notify} />)))
   await act(() => Promise.resolve())
 }
 const button = (text: string): HTMLButtonElement =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(text)) as HTMLButtonElement
+
+const openTab = async (name: string): Promise<void> => {
+  const tab = [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name)!
+  await act(() => Promise.resolve(tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))))
+  await act(() => Promise.resolve())
+}
 
 describe('the plug-in manager', () => {
   it('shows the icon of a plug-in beside its name, and a puzzle piece when it has none', async () => {
@@ -439,18 +446,47 @@ describe('the plug-in manager', () => {
 
     it('installs from the registry through the same confirmation, which names the source', async () => {
       api.plugins.mockResolvedValue([{ ...failed, fromRegistry: true }])
-      api.pluginRegistry = vi.fn(() => Promise.resolve([{ id: 'voice', name: 'Voice quiz', version: '1.3.0', author: 'Ada', description: '', tags: [], extends: [], permissions: [], repository: 'https://github.com/someone/voice', size: 1, deprecated: false, unavailable: null }]))
+      api.pluginRegistry = vi.fn(() => Promise.resolve([listed]))
       api.pluginStageFromRegistry = vi.fn(() => Promise.resolve({ ...preview, source: 'registry' }))
       await show()
-      const browse = [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === 'Browse')!
-      await act(() => Promise.resolve(browse.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))))
-      await act(() => Promise.resolve())
+      await openTab('Browse')
       await act(() => Promise.resolve(button('Update').click()))
       expect(dialog().textContent).toContain('From the BrainSpace plug-in registry')
       expect(api.pluginInstall).not.toHaveBeenCalled()
       await act(() => Promise.resolve(inDialog('Install').click()))
       expect(api.pluginInstall).toHaveBeenCalledWith('abc123')
       expect(host.textContent).toContain('Voice quiz was updated from 1.2.0 to 1.3.0.')
+    })
+
+    it('keeps a running download when the tab changes, and starts nothing else until it ends', async () => {
+      let finish: (staged: InstallPreview) => void = () => {}
+      api.plugins.mockResolvedValue([{ ...failed, enabled: true, status: 'unconfirmed', fromRegistry: true }])
+      api.pluginRegistry = vi.fn(() => Promise.resolve([listed]))
+      api.pluginStageFromRegistry = vi.fn(() => new Promise<InstallPreview>((resolve) => (finish = resolve)))
+      await show()
+      await openTab('Browse')
+      await act(() => Promise.resolve(button('Update').click()))
+      await openTab('Installed')
+      for (const name of ['Install from file…', 'Install from folder…', 'Review…']) expect(button(name).disabled).toBe(true)
+      await openTab('Browse')
+      expect(button('Downloading…').disabled).toBe(true)
+      await act(() => Promise.resolve(finish({ ...preview, source: 'registry' })))
+      expect(dialog().textContent).toContain('From the BrainSpace plug-in registry')
+      expect(button('Update').disabled).toBe(false)
+    })
+
+    it('reports a failed download and offers it again', async () => {
+      api.plugins.mockResolvedValue([])
+      api.pluginRegistry = vi.fn(() => Promise.resolve([listed]))
+      api.pluginStageFromRegistry = vi.fn(() => Promise.reject(new Error('not the one listed')))
+      const notify = vi.fn()
+      await show(notify)
+      await openTab('Browse')
+      const install = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>('button[aria-label="Install Voice quiz"]')!
+      await act(() => Promise.resolve(install().click()))
+      expect(notify).toHaveBeenCalledWith('not the one listed', 'error')
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(install().disabled).toBe(false)
     })
 
     it('tells the enforced permissions of an api 2 plug-in from what it only says', async () => {
