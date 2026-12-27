@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { DownloadIcon, ExternalLinkIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react'
 import type { RegistryPlugin } from '../../../shared/pluginRegistry'
-import { PERMISSIONS, type InstallPreview, type PluginInfo } from '../../../shared/plugins'
+import { permissionLabel, type InstallPreview, type PluginInfo } from '../../../shared/plugins'
 import { isNewer } from '../../../shared/version'
 import styles from '../css/PluginBrowser.module.css'
 import { useRun } from '../hooks'
@@ -114,7 +114,7 @@ function RegistryRow({ plugin, installedVersion, downloading, disabled, onDownlo
       {plugin.permissions.length > 0 && (
         <ul className={`muted small ${styles.permissions}`} aria-label="What it says it does">
           {plugin.permissions.map((permission) => (
-            <li key={permission}>{PERMISSIONS[permission]}</li>
+            <li key={permission}>{permissionLabel(permission)}</li>
           ))}
         </ul>
       )}

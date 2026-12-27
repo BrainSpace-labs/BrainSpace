@@ -67,7 +67,10 @@ export class ProcessHooks implements Hooks {
     try {
       return { ok: true, value: await target.call(point, args, timeoutMs) }
     } catch (e) {
-      if (e instanceof PluginTimeout) timedOut?.add(target.id)
+      if (e instanceof PluginTimeout) {
+        timedOut?.add(target.id)
+        if (e.reported && !this.strict) return { ok: false }
+      }
       return this.fail(target, point, reason(e))
     }
   }

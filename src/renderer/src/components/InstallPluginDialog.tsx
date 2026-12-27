@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, PERMISSIONS, PLUGIN_WARNING, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
+import { EXTENSION_POINTS, permissionLabel, PLUGIN_WARNING, runsInSandbox, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Modal } from './Modal'
 import { Alert, AlertDescription } from './shadcn/alert'
+import { PluginPermissions } from './PluginPermissions'
 
 const SOURCES: Record<InstallSource, string> = {
   registry: 'From the BrainSpace plug-in registry. The file is the one listed there, which does not make it safe.',
@@ -26,7 +27,9 @@ export function InstallPluginDialog({
 }) {
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
-  const { installed, newPermissions } = preview
+  const { installed, newPermissions, newFullAccess, newProgram, inPlace } = preview
+  const limited = !preview.hasUi && runsInSandbox(preview.api, preview.hasBackend, preview.permissions)
+  const added = [...(newProgram ? ['Its script is an ordinary program'] : []), ...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => permissionLabel(p))]
 
   const cancel = (): void => {
     if (busy) return
@@ -43,7 +46,7 @@ export function InstallPluginDialog({
 
   return (
     <Modal
-      title={`Install ${preview.name} ${preview.version}?`}
+      title={`${inPlace ? 'Run' : 'Install'} ${preview.name} ${preview.version}?`}
       onClose={cancel}
       footer={
         <>
@@ -52,26 +55,33 @@ export function InstallPluginDialog({
             Cancel
           </button>
           <button className="primary" disabled={busy} onClick={install}>
-            {busy ? 'Installing…' : 'Install'}
+            {inPlace ? (busy ? 'Starting…' : 'Agree and run') : busy ? 'Installing…' : 'Install'}
           </button>
         </>
       }
     >
       <div className={styles.body}>
         <p className={styles.author}>{preview.author ? `by ${preview.author}` : 'No author given'}</p>
-        <p className={styles.source}>{SOURCES[preview.source]}</p>
+        {!inPlace && <p className={styles.source}>{SOURCES[preview.source]}</p>}
         {preview.description && <p className={styles.description}>{preview.description}</p>}
-        {installed && (
+        {inPlace && (
+          <p className={styles.update}>
+            {installed ? `Its files changed outside BrainSpace since you agreed to version ${installed.version}.` : 'It was copied in from outside BrainSpace.'}
+          </p>
+        )}
+        {installed && !inPlace && (
           <p className={styles.update}>
             Update from {installed.version || 'an earlier version'} to {preview.version}
           </p>
         )}
-        <Alert variant="destructive" className={styles.warning}>
-          <TriangleAlertIcon />
-          <AlertDescription className={styles.warningText}>{PLUGIN_WARNING}</AlertDescription>
-        </Alert>
+        {!limited && (
+          <Alert variant="destructive" className={styles.warning}>
+            <TriangleAlertIcon />
+            <AlertDescription className={styles.warningText}>{PLUGIN_WARNING}</AlertDescription>
+          </Alert>
+        )}
         <div>
-          <h3 className={styles.heading}>What the plug-in says it does (not checked by BrainSpace)</h3>
+          <h3 className={styles.heading}>What the plug-in can do</h3>
           <div className={styles.facts}>
             <div>
               <h4 className={styles.factTitle}>Hooks into</h4>
@@ -85,21 +95,10 @@ export function InstallPluginDialog({
                 </ul>
               )}
             </div>
-            <div>
-              <h4 className={styles.factTitle}>Declared permissions</h4>
-              {preview.permissions.length === 0 ? (
-                <span className="muted small">Declares nothing (not checked)</span>
-              ) : (
-                <ul className={styles.bullets}>
-                  {preview.permissions.map((permission) => (
-                    <li key={permission}>{PERMISSIONS[permission] ?? permission}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
+            <PluginPermissions api={preview.api} permissions={preview.permissions} hasUi={preview.hasUi} hasBackend={preview.hasBackend} />
           </div>
-          {installed && newPermissions.length > 0 && (
-            <p className={styles.newlyDeclared}>Newly declared: {newPermissions.map((p) => PERMISSIONS[p] ?? p).join('; ')}</p>
+          {installed && added.length > 0 && (
+            <p className={styles.newlyDeclared}>New in this version: {added.join('; ')}</p>
           )}
         </div>
       </div>

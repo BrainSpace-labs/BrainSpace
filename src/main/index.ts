@@ -20,6 +20,7 @@ import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import { hidingMessageContents } from './messageLogs'
 import type { NotesAccess } from './mcpSpaces'
+import { helperPath } from './native'
 import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
 import { DiskLibrary } from './library'
@@ -28,6 +29,7 @@ import { moveToTrash } from './trash'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
+import { loadBlockList } from './pluginBlockList'
 import { PluginManager } from './pluginManager'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
@@ -95,6 +97,8 @@ const emit = (name: string, payload?: unknown): void => {
 // the application menu lists the menu items of the plug-ins that work: it is built again when they change
 let refreshMenu = (): void => {}
 
+const pluginSandbox = helperPath('plugin-sandbox', 'pluginSandbox.mjs') ?? undefined
+
 // plug-ins (specs/plugins.md): installed into <data dir>/plugins, checked each time they load, and the app's hooks while on
 const plugins = new PluginManager({
   pluginsDir: join(dataDir, 'plugins'),
@@ -109,8 +113,10 @@ const plugins = new PluginManager({
   revokeMcp: (pluginId: string) => internalMcp.revoke(pluginId),
   confirmInstall: confirmPluginInstall,
   runtime: process.execPath,
+  sandbox: pluginSandbox,
   secrets: systemSecrets('BrainSpace plug-ins'),
-  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
+  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version),
+  loadBlockList: () => loadBlockList(process.env.BRAINSPACE_PLUGIN_BLOCK_LIST)
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
@@ -125,7 +131,7 @@ const mediaServer = await startMediaServer(
   windowUrl
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), { sandbox: pluginSandbox, mayStart: (plugin) => plugins.mayRun(plugin.manifest.id) }, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 
@@ -386,6 +392,14 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
+
+if (!smokeTest) {
+  const refreshBlockList = (): void => {
+    if (plugins.list().length > 0) void plugins.refreshBlockList()
+  }
+  setTimeout(refreshBlockList, 5_000)
+  setInterval(refreshBlockList, 60 * 60_000)
+}
 
 const remind = (): void => {
   try {

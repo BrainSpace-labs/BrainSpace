@@ -25,6 +25,7 @@ import { serviceHandlers, type Handlers } from './serviceHandlers'
 export interface CheckOptions {
   /** The program that runs the plug-in's script (the tests use Node). */
   runtime?: string
+  sandbox?: string
   /** How long the script may take to start and answer, in ms. */
   processMs?: number
   /** How long the whole battery on the core may take. */
@@ -33,6 +34,7 @@ export interface CheckOptions {
   hookMs?: number
   /** Where the scratch folders are made. */
   scratchRoot?: string
+  mayStart?: () => boolean
 }
 
 export const CHECK_TIMES = { processMs: 15_000, coreMs: 30_000, hookMs: 5_000 }
@@ -282,10 +284,21 @@ export async function runPluginChecks(plugin: InstalledPlugin, options: CheckOpt
       const handlers = scratchHandlers(scratch.service, hooks)
       const running = new PluginProcess(plugin, {
         runtime: options.runtime,
+        sandbox: options.sandbox,
+        mayStart: options.mayStart,
         timeoutMs: processMs,
         idleMs: 0,
         env: { BRAINSPACE_PLUGIN_ID: manifest.id, BRAINSPACE_PLUGIN_DATA: scratch.settings.dir(manifest.id), BRAINSPACE_MEDIA_DIR: scratch.media.dir },
-        onHost: hostHandler(manifest.id, { handlers: () => handlers, settings: scratch.settings, mediaDir: scratch.media.dir, mcp: () => null, changed: () => {}, callPlugin: refuseCalls }),
+        onHost: hostHandler(manifest.id, {
+          api: manifest.api,
+          permissions: manifest.permissions,
+          handlers: () => handlers,
+          settings: scratch.settings,
+          mediaDir: scratch.media.dir,
+          mcp: () => null,
+          changed: () => {},
+          callPlugin: refuseCalls
+        }),
         onEvent: () => {}
       })
       held.candidate = running

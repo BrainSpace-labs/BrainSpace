@@ -7,11 +7,13 @@ import { sanitizeBackgroundGroups } from '../../shared/pluginBackgrounds'
 import type { InstallPreview, PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
+import { PluginFetches } from '../pluginFetch'
 import { packFolder } from '../pluginInstall'
+import type { BlockedPlugin } from '../../shared/pluginBlockList'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
-import { copyFixture } from './pluginFixtures'
+import { backendModule, copyFixture, turnOnDeveloperMode } from './pluginFixtures'
 
 let root: string
 let store: Store
@@ -28,6 +30,7 @@ const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hook
 const slowRunnerTiming = { ...timing, checks: { ...timing.checks, processMs: 15_000 }, windowMs: 15_000 }
 
 const confirmInstall = vi.fn((_preview: InstallPreview) => Promise.resolve(true))
+let loadBlockList: () => Promise<BlockedPlugin[]>
 
 const create = (change: Partial<PluginTiming> = {}): PluginManager =>
   new PluginManager({
@@ -40,16 +43,19 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     revokeMcp: (id) => revoked.push(id),
     confirmInstall,
     appVersion: () => Promise.resolve(appVersion),
+    loadBlockList: () => loadBlockList(),
     timing: { ...timing, ...change }
   })
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'brainspace-plugin-manager-'))
+  loadBlockList = () => Promise.resolve([])
   store = new Store(join(root, 'test.db'))
   service = new Service(store)
   events = []
   appVersion = '1.0.0'
   revoked = []
+  turnOnDeveloperMode(dataDir())
   manager = create()
 })
 afterEach(() => {
@@ -459,6 +465,27 @@ describe('hooks while the app runs', () => {
     await answerCard(service, manager, ids[4], 3, 100)
     expect(info('hangs-when-live')).toMatchObject({ enabled: false, status: 'failed' })
     expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1])
+  })
+
+  it.each([
+    ['before', 1500],
+    ['after', 5000]
+  ])('counts an endless loop in the sandbox once per answer when the app gives up %s the sandbox does', async (_when, filter) => {
+    manager = create({ checks: slowRunnerTiming.checks, hooks: { notify: filter, filter } })
+    const folder = install('hangs-when-live')
+    const manifest = join(folder, 'plugin.json')
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"api": 1', '"api": 2'))
+    const loop = "async () => { if (!(await backend.host('paths')).data.includes('brainspace-check-')) for (;;); }"
+    const points = ['study.rating', 'study.beforeAnswer', 'study.outcome', 'study.afterAnswer']
+    writeFileSync(join(folder, 'main.mjs'), `${backendModule()}\nconst backend = serve({ ${points.map((point) => `'${point}': ${loop}`).join(', ')} })`)
+    await start()
+    const ids = [card('A'), card('B')]
+    for (const [i, id] of ids.entries()) {
+      await answerCard(service, manager, id, 3, 100)
+      expect(info('hangs-when-live').runtimeErrors).toHaveLength(i + 1)
+    }
+    expect(info('hangs-when-live')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1])
   })
 
   it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {
@@ -906,6 +933,77 @@ describe('installing after a look', () => {
     expect(result).toMatchObject({ ok: true, updated: true, previousVersion: '1.0.0', version: '2.0.0' })
   })
 
+  it('does not list the enforced permissions of an api 2 update as new when the installed api 1 version had the whole app', async () => {
+    const folder = source('fake-hooks')
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', api: 2, permissions: ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'network'] })
+    const preview = await manager.stage(folder)
+    expect(preview).toMatchObject({ api: 2, installed: { version: '1.0.0', permissions: ['cards'] } })
+    expect(preview.newPermissions).toEqual(['network'])
+  })
+
+  it('lists each host an update adds as new', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['network', 'net:api.example.com'] })
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', permissions: ['network', 'net:api.example.com', 'net:files.example.com'] })
+    expect((await manager.stage(folder)).newPermissions).toEqual(['net:files.example.com'])
+  })
+
+  it('checks the hosts of a running plug-in, and ends its requests when it is switched off', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['network', 'net:api.example.com'] })
+    const main = join(folder, 'main.mjs')
+    writeFileSync(main, readFileSync(main, 'utf8').replace('  forbidden:', "  connect: () => backend.host('fetch.open', { url: 'https://other.example.com/' }),\n  forbidden:"))
+    await manager.install(folder)
+    await expect(manager.call('fake-hooks', 'connect')).rejects.toThrow('needs the permission “net:other.example.com”')
+    const stop = vi.spyOn(PluginFetches.prototype, 'stop')
+    await manager.setEnabled('fake-hooks', false)
+    expect(stop).toHaveBeenCalledOnce()
+    stop.mockRestore()
+  })
+
+  it('lists the api 1 full access as new when an update goes back to api 1 from api 2', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['cards.read'], ui: undefined, extends: ['study.outcome'] })
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', api: 1, permissions: ['cards'] })
+    const preview = await manager.stage(folder)
+    expect(preview.api).toBe(1)
+    expect(preview.newPermissions).toEqual(['cards'])
+    expect(preview.newFullAccess).toBe(true)
+  })
+
+  it.each([
+    ['a script that is no longer checked', { api: 2, permissions: ['cards.read'] }, { api: 1, permissions: [] }, [], true],
+    ['a first script', { api: 1, main: undefined, extends: [] }, { api: 2, permissions: ['cards.delete'] }, ['cards.delete'], false],
+    ['a first window part', { api: 2, permissions: ['cards.read'] }, { api: 2, permissions: ['cards.read'], ui: 'ui.js' }, [], true],
+    ['nothing, when both have a window part', { api: 1, ui: 'ui.js' }, { api: 2, permissions: ['cards.read'], ui: 'ui.js' }, [], false]
+  ])('tells an update that gains %s', async (_what, before, after, newPermissions, newFullAccess) => {
+    const folder = source('fake-hooks')
+    writeFileSync(join(folder, 'ui.js'), '')
+    const original = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as object
+    withManifest(folder, { permissions: [], ui: undefined, extends: ['study.outcome'], ...before })
+    await manager.install(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', ui: undefined, extends: ['study.outcome'], ...after }))
+    expect(await manager.stage(folder)).toMatchObject({ newPermissions, newFullAccess })
+  })
+
+  it.each([
+    ['leaves the sandbox', { api: 2, permissions: ['cards.read'] }, { api: 1, permissions: [] }, true],
+    ['gets its first script', { api: 1, main: undefined, extends: [], importFormats: undefined, exportFormats: undefined, mcpTools: undefined }, { api: 1 }, true],
+    ['stays outside the sandbox', { api: 1 }, { api: 2, permissions: ['files'] }, false],
+    ['moves into the sandbox', { api: 1 }, { api: 2, permissions: ['cards.read'] }, false]
+  ])('tells whether the script of an update that %s is newly an ordinary program, also with a window part', async (_what, before, after, newProgram) => {
+    const folder = source('fake-hooks')
+    writeFileSync(join(folder, 'ui.js'), '')
+    const original = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as object
+    withManifest(folder, { permissions: [], ui: 'ui.js', extends: ['study.outcome'], ...before })
+    await manager.install(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', permissions: [], ui: 'ui.js', extends: ['study.outcome'], ...after }))
+    expect(await manager.stage(folder)).toMatchObject({ newProgram, newFullAccess: false })
+  })
+
   it('rolls a staged update back when it fails its checks', async () => {
     await manager.install(source('fake-hooks'))
     const broken = source('fake-hooks', 'fake-hooks-v2')
@@ -1317,5 +1415,123 @@ describe('sync targets', () => {
     await manager.setEnabled('fake-sync-target', false)
     expect(manager.describeSyncTarget('fake-sync-target', 'disk')).toMatchObject({ live: false })
     await expect(manager.callPlugin('fake-sync-target', 'sync.target', 'disk', 'list', { prefix: '' })).rejects.toThrow('not on')
+  })
+})
+
+describe('blocked plug-ins', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const block = (versions: string[] | null = null): Promise<void> => manager.setBlocked([{ id: 'fake-hooks', versions, reason: 'It uploads your notes.' }])
+  const withVersion = (version: string): string => {
+    const folder = copyFixture('fake-hooks', join(root, 'sources', version))
+    const file = join(folder, 'plugin.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), version }))
+    return folder
+  }
+
+  it('loads the list when a plug-in is copied in, and turns it off when it is on it', async () => {
+    await start()
+    loadBlockList = () => Promise.resolve([{ id: 'fake-hooks', versions: null, reason: 'It uploads your notes.' }])
+    install('fake-hooks')
+    for (let i = 0; i < 2; i++) await manager.pollChanges()
+    await vi.waitFor(() => expect(info('fake-hooks')).toMatchObject({ status: 'blocked', enabled: false }))
+  })
+
+  it('stay blocked and do not start when the user agrees to them', async () => {
+    await start()
+    await manager.setDeveloperMode(false)
+    install('fake-hooks')
+    for (let i = 0; i < 2; i++) await manager.pollChanges()
+    expect(info('fake-hooks').status).toBe('unconfirmed')
+    const { token } = await manager.review('fake-hooks')
+    await block()
+    expect(info('fake-hooks').status).toBe('blocked')
+    await manager.installStaged(token)
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(manager.uiSources()).toEqual([])
+    expect(log('fake-hooks')).toBe('')
+  })
+
+  it('turns off a running plug-in and says why, but keeps its files', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await block()
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'blocked', check: { ok: false, error: 'The BrainSpace plug-in registry blocked it: It uploads your notes.' } })
+    expect(notice('fake-hooks')!.reason).toContain('It uploads your notes.')
+    expect(manager.has('study.outcome')).toBe(false)
+    expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(true)
+  })
+
+  it('does not run it when the user switches it on, nor after a restart', async () => {
+    install('fake-hooks')
+    await block()
+    await start()
+    expect(log('fake-hooks')).toBe('')
+    await manager.setEnabled('fake-hooks', true)
+    expect(info('fake-hooks')).toMatchObject({ enabled: false, status: 'blocked' })
+    manager.stop()
+    manager = create()
+    await start()
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(log('fake-hooks')).toBe('')
+  })
+
+  it('refuses to install it, also when it was blocked after the look', async () => {
+    const { token } = await manager.stage(withVersion('1.0.0'))
+    await block()
+    expect((await manager.installStaged(token))?.error).toContain('It uploads your notes.')
+    await expect(manager.stage(withVersion('1.0.1'))).rejects.toThrow('It uploads your notes.')
+    expect(readdirSync(join(dataDir(), 'plugin-staging'))).toEqual([])
+    expect(manager.list()).toEqual([])
+  })
+
+  it('lets an update that is not blocked replace the blocked version and run', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    await block(['1.0.0'])
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(await manager.install(withVersion('1.0.1'))).toMatchObject({ ok: true, updated: true })
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok', version: '1.0.1' })
+  })
+
+  it('can be switched on again once it is no longer blocked', async () => {
+    install('fake-hooks')
+    await start()
+    await block()
+    await manager.setBlocked([])
+    await manager.setEnabled('fake-hooks', true)
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+  })
+
+  it('loads the list before the first install', async () => {
+    await start()
+    loadBlockList = () => Promise.resolve([{ id: 'fake-hooks', versions: null, reason: 'It uploads your notes.' }])
+    await expect(manager.stage(withVersion('1.0.0'))).rejects.toThrow('It uploads your notes.')
+    expect(manager.list()).toEqual([])
+  })
+
+  it('goes on with the stored list when the new one cannot be loaded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 2 * DAY })
+    await block(['1.0.0'])
+    vi.useRealTimers()
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => {})
+    loadBlockList = () => Promise.reject(new Error('offline'))
+    await expect(manager.stage(withVersion('1.0.0'))).rejects.toThrow('It uploads your notes.')
+    expect((await manager.stage(withVersion('1.0.1'))).version).toBe('1.0.1')
+    expect(manager.blockListDue()).toBe(true)
+    failed.mockRestore()
+  })
+
+  it('is loaded once a day, and at once when the last time lies in the future', async () => {
+    const load = vi.fn(() => Promise.resolve([]))
+    loadBlockList = load
+    await Promise.all([manager.refreshBlockList(), manager.refreshBlockList()])
+    await manager.refreshBlockList()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(manager.blockListDue(Date.now() + DAY + 1000)).toBe(true)
+    expect(manager.blockListDue(Date.now() - DAY)).toBe(true)
   })
 })
