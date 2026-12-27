@@ -154,7 +154,7 @@ died at the last start is turned off at the next start (crash marker in `plugins
 A plug-in is checked and started only when all it requires is running; until then its `PluginInfo.status` is `waiting`
 (the other values are `ok`, `checking`, `failed`, `disabled`, and `unconfirmed` while its files are not the ones the user agreed to), the user's switch is untouched, and `waitingFor` and
 `waitingReason` say what is missing (`Needs <name>, which is not installed | is off | failed its checks | is still loading
-| is waiting for what it needs`, joined by `; `). When a required plug-in stops (off, reload, update, uninstall, failed),
+| waits for your agreement | is waiting for what it needs`, joined by `; `). When a required plug-in stops (off, reload, update, uninstall, failed),
 the plug-ins that require it stop and come back by themselves (`app.ready` reason `reload`). Plug-ins that are on and
 need each other are all turned off for good, also one the user switched on (`These plug-ins need each other: A, B. They are switched off and stay off, …`); an update that closes a cycle is rolled
 back. `PluginInfo` also has `requires`, `exports`, `neededBy` (ids) and `menuItems` (`{ id, label, shortcut | null }`), `cardTypes` and `syncTargets` (`{ id, label }`), `graphViews` (`{ id, label }`), `statsBlocks` (`{ id, title }`)

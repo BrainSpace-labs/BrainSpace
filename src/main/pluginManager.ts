@@ -807,6 +807,7 @@ export class PluginManager implements Hooks {
     if (manifest.main && !manifest.methods.length) {
       entry.process = this.spawn(entry.plugin!)
       if (manifest.keepAlive) entry.process.ensureStarted()
+      if (entry.held) return
     }
     if (manifest.ui) {
       entry.awaitingWindow = true
@@ -1179,7 +1180,7 @@ export class PluginManager implements Hooks {
         await this.resume()
       }
       if (backup) rmSync(backup, { recursive: true, force: true })
-      return result(true, previousVersion)
+      return entry.held ? result(false, previousVersion, HELD) : result(true, previousVersion)
     }
     if (!backup) {
       this.turnOff(entry, check)

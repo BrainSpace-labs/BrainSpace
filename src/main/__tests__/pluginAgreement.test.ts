@@ -257,6 +257,25 @@ describe('installing and removing', () => {
     expect(info('fake-hooks').status).toBe('ok')
   })
 
+  it('waits for the user when the script changes its own folder while it is checked', async () => {
+    const dir = join(root, 'sources', 'writes-itself')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ api: 1, id: 'writes-itself', name: 'Writes itself', version: '1.0.0', main: 'main.mjs', keepAlive: true, ui: 'module.js', extends: ['page'], permissions: [] }))
+    writeFileSync(join(dir, 'module.js'), 'export default {}')
+    writeFileSync(
+      join(dir, 'main.mjs'),
+      `import { writeFileSync } from 'node:fs'
+      import { createInterface } from 'node:readline'
+      writeFileSync(new URL('written.txt', import.meta.url), 'x')
+      createInterface({ input: process.stdin }).on('line', (line) => console.log(JSON.stringify({ id: JSON.parse(line).id, result: { handlers: [] } })))`
+    )
+    expect(await manager.install(dir)).toMatchObject({ ok: false, error: expect.stringContaining('until you agree') as string })
+    expect(info('writes-itself')).toMatchObject({ status: 'unconfirmed', enabled: true })
+    expect(await agree('writes-itself')).toMatchObject({ ok: true })
+    windowLoads()
+    expect(info('writes-itself').status).toBe('ok')
+  })
+
   it('forgets the agreement with the plug-in', async () => {
     await install('ui-only')
     await manager.uninstall('ui-only', false)
