@@ -763,7 +763,7 @@ export class Service {
     const total = deckId === null ? this.store.cardStatRows(null).length : this.store.cardCount(deckId)
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     const start = Math.max(Math.trunc(offset) || 0, 0)
-    return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
+    return { total, cards: this.store.cardPage(deckId, n, start).map(record) }
   }
 
   /** Every card of the decks and their subdecks, in creation order, for printing. */
@@ -771,7 +771,6 @@ export class Service {
     return this.store.cardsForExport(deckIds).map(record)
   }
 
-  /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
