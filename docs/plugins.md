@@ -879,6 +879,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     `notes.write` for `notes:write`, `notes:createNote` and `notes:createFolder`. `settings:get` needs none. A call
     without its permission fails with an error that names it. The host call `mcp` needs `mcp`.
     From api 2, `undo:change` takes only the tokens the script's own calls returned since the plug-in was loaded.
+    `cards:addVariants` returns all card types of the card, or null when there is no such card. From api 2, a script
+    without `cards.read` gets an empty list instead of the card types.
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
