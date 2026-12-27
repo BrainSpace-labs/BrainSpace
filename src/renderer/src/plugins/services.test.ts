@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginService, PluginServiceCall } from '../../../shared/pluginUi'
 import { ServiceRegistry } from './services'
@@ -99,7 +98,7 @@ describe('cancelling a call', () => {
     controller.abort(reason)
     await expect(pending).rejects.toBe(reason)
     expect(signals[0].aborted).toBe(true)
-    expect(signals[0].reason).toBe(reason)
+    expect(signals[0].reason).toEqual(reason)
   })
 
   it('ignores parts a service emits after it was cancelled', async () => {
@@ -195,6 +194,19 @@ describe('plain data only', () => {
     await expect(api('reader').call({ pluginId: 'provider', kind: 'chat', id: 'bad' }, null)).rejects.toThrow('The result of the service must be plain data')
   })
 
+  it('does not hand over what a result throws while it is copied', async () => {
+    const thrown = { fn: () => 1 }
+    const result = {
+      get text() {
+        throw thrown as unknown as Error
+      }
+    }
+    api('provider').provide({ ...echo, run: () => Promise.resolve(result) })
+    const error = await api('reader').call(target(), null).catch((e: unknown) => e)
+    expect(error).toMatchObject({ message: 'The result of the service must be plain data: [object Object]' })
+    expect((error as Error).cause).toBeUndefined()
+  })
+
   it('throws to the service when it emits a part that is not plain data', async () => {
     api('provider').provide({ kind: 'chat', id: 'emits', title: 'Emits', run: (_input, call) => {
         call.emit(() => 1)
@@ -235,6 +247,96 @@ describe('plain data only', () => {
     expect(result).not.toBe(input)
     expect(seen[0]).not.toBe(input)
     expect(parts).toEqual([{ n: 1 }])
+  })
+})
+
+describe('the reasons of a failed or cancelled call', () => {
+  const live = { message: 'no', fn: () => 1 }
+
+  const failure = (promise: Promise<unknown>): Promise<unknown> =>
+    promise.then(
+      () => undefined,
+      (error: unknown) => error
+    )
+
+  const asking = (seen: unknown[]): PluginService => ({
+    ...echo,
+    run: async (_input, call) => {
+      seen.push(await failure(call.ask('q')))
+    }
+  })
+
+  const cancelled = async (reason: unknown): Promise<unknown> => {
+    let signal!: AbortSignal
+    api('provider').provide({
+      ...echo,
+      run: (_input, call) => {
+        signal = call.signal
+        return new Promise(() => {})
+      }
+    })
+    const controller = new AbortController()
+    const pending = api('reader').call(target(), null, { signal: controller.signal })
+    await pause()
+    controller.abort(reason)
+    await expect(pending).rejects.toBe(reason)
+    return signal.reason
+  }
+
+  it('gives the caller a copy of what run rejects with, or a plain error', async () => {
+    const reason = { code: 1 }
+    const run = vi.fn<PluginService['run']>().mockRejectedValueOnce(reason).mockRejectedValueOnce(live)
+    api('provider').provide({ ...echo, run })
+    const copy = await failure(api('reader').call(target(), null))
+    expect(copy).toEqual(reason)
+    expect(copy).not.toBe(reason)
+    expect(await failure(api('reader').call(target(), null))).toEqual(new Error('[object Object]'))
+  })
+
+  it('gives the service a copy of the caller’s signal reason, or a plain error', async () => {
+    const reason = { code: 1 }
+    const copy = await cancelled(reason)
+    expect(copy).toEqual(reason)
+    expect(copy).not.toBe(reason)
+    services.clear()
+    expect(await cancelled(live)).toEqual(new Error('[object Object]'))
+  })
+
+  it('gives the service a copy of what onAsk rejects with, or a plain error', async () => {
+    const reason = { code: 1 }
+    const seen: unknown[] = []
+    api('provider').provide(asking(seen))
+    await api('reader').call(target(), null, { onAsk: () => Promise.reject(reason as unknown as Error) })
+    await api('reader').call(target(), null, { onAsk: () => Promise.reject(live as unknown as Error) })
+    expect(seen[0]).toEqual(reason)
+    expect(seen[0]).not.toBe(reason)
+    expect(seen[1]).toEqual(new Error('[object Object]'))
+  })
+
+  it('gives a question that is still waiting a copy of the caller’s signal reason', async () => {
+    const reason = { code: 1 }
+    const seen: unknown[] = []
+    api('provider').provide(asking(seen))
+    const controller = new AbortController()
+    const pending = api('reader').call(target(), null, { signal: controller.signal, onAsk: () => new Promise(() => {}) })
+    await pause()
+    controller.abort(reason)
+    await expect(pending).rejects.toBe(reason)
+    await pause()
+    expect(seen[0]).toEqual(reason)
+    expect(seen[0]).not.toBe(reason)
+  })
+
+  it('keeps the name of an AbortError, and turns a custom error class into a plain error', async () => {
+    class QuotaError extends Error {
+      retry = (): number => 1
+    }
+    expect(await cancelled(new DOMException('stopped', 'AbortError'))).toMatchObject({ name: 'AbortError', message: 'stopped' })
+    services.clear()
+    const copy = await cancelled(new QuotaError('used up'))
+    expect(copy).toEqual(new Error('used up'))
+    expect(copy).not.toBeInstanceOf(QuotaError)
+    expect(copy).not.toHaveProperty('retry')
   })
 })
 

@@ -37,6 +37,14 @@ const copyOf = <T>(value: T, what: string): T => {
   }
 }
 
+const reasonCopy = (reason: unknown): unknown => {
+  try {
+    return structuredClone(reason)
+  } catch {
+    return new Error(errorMessage(reason))
+  }
+}
+
 const rejectWith = (reject: (reason: unknown) => void, reason: unknown): void => reject(reason)
 
 export class ServiceRegistry {
@@ -128,8 +136,9 @@ export class ServiceRegistry {
       const fail = (error: unknown): void => {
         if (!open) return
         end()
-        for (const rejectQuestion of pendingQuestions) rejectWith(rejectQuestion, error)
-        controller.abort(error)
+        const copy = reasonCopy(error)
+        for (const rejectQuestion of pendingQuestions) rejectWith(rejectQuestion, copy)
+        controller.abort(copy)
         rejectWith(reject, error)
       }
       const succeed = (value: unknown): void => {
@@ -139,7 +148,7 @@ export class ServiceRegistry {
         try {
           resolve(copyOf(value, 'The result of the service'))
         } catch (error) {
-          rejectWith(reject, error)
+          rejectWith(reject, reasonCopy(error))
         }
       }
       const onCallerAbort = (): void => fail(signal?.reason)
@@ -156,7 +165,7 @@ export class ServiceRegistry {
           Promise.resolve()
             .then(() => (open ? options.onAsk?.(copyOf(question, 'A question of a service')) : undefined))
             .then((answer) => copyOf(answer, 'The answer to a question'))
-            .then(resolveQuestion, rejectQuestion)
+            .then(resolveQuestion, (error) => rejectWith(rejectQuestion, reasonCopy(error)))
             .finally(() => pendingQuestions.delete(rejectQuestion))
         })
         answered.catch(() => {})
@@ -181,7 +190,7 @@ export class ServiceRegistry {
         .then(() => {
           if (open) return offer.service.run(input, serviceCall)
         })
-        .then(succeed, fail)
+        .then(succeed, (error) => fail(reasonCopy(error)))
     })
   }
 

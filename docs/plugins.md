@@ -261,7 +261,9 @@ A plug-in can build on another. The manifest says so with two lists: `requires` 
 - **The service's `run`** settles the call: its result or its error goes to the caller. A question the service did
   not wait for is rejected with "The call has ended".
 - **Plain data only:** info, input, parts, questions, answers and results are copied with `structuredClone`. A function
-  or a DOM node is refused with an error that says so.
+  or a DOM node is refused with an error that says so. The reason of a cancelled or failed call or question is copied
+  too: a `DOMException` such as an `AbortError` keeps its name, but a custom error class arrives as a plain `Error`, as
+  does a reason that cannot be copied.
 - **Ownership:** the app sets the provider's id, so another plug-in cannot replace or remove a service. Offering the
   same kind and id twice is an error. When the provider is unloaded, its services go and its running calls reject with
   an error that names it. When the caller is unloaded, its running calls are aborted and its `onChanged` listeners are
@@ -285,7 +287,8 @@ export async function activate(api: PluginUiApi) {
 }
 ```
 
-A plug-in that offers a service, and one that calls it (`"extends": ["service"]` in the offering plug-in's manifest):
+A plug-in that offers a service, and one that calls it (`"extends": ["service"]` in the offering plug-in's manifest, and
+`"requires": ["translator"]` in the calling one's, so that the service is there when its `activate` runs):
 
 ```ts
 // ui.tsx of "translator"
