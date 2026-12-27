@@ -4,7 +4,7 @@ import type { CardRecord, DeckInfo } from '../shared/api'
 import { CALENDAR_SETTING, readCalendarEvents, repeats, toLocalDate } from '../shared/calendar'
 import { toEditorHtml } from '../shared/cardHtml'
 import { normalizeVariant, parseVariants, plainText } from '../shared/cardTypes'
-import { shownExam } from '../shared/exam'
+import { isOwnExam, shownExam } from '../shared/exam'
 import { webAddress } from '../shared/links'
 import { allNotes, isWithin } from '../shared/notes'
 import { readSpaces, type Space, type SpaceGroup, type SpaceModule } from '../shared/spaces'
@@ -243,7 +243,7 @@ function spaceQuestions(service: Service, access: NotesAccess, forgetDecks: (ids
       if (!module) return null
       if (module.kind === 'exam' && given.date === null) {
         const exam = shownExam(module, path, readCalendarEvents(service.settings()[CALENDAR_SETTING]), toLocalDate(new Date()))
-        return exam?.inCalendar ? { wants: 'delete an exam', text: `This deletes the exam ${quoted(exam.event.title)} on ${exam.event.date} from the calendar.`, action: 'Delete', current: hashOf(exam.event) } : null
+        return exam?.inCalendar && isOwnExam(exam.event, module, path) ? { wants: 'delete an exam', text: `This deletes the exam ${quoted(exam.event.title)} on ${exam.event.date} from the calendar.`, action: 'Delete', current: hashOf(exam.event) } : null
       }
       if (!losesContent(module, given)) return null
       return { wants: 'change a widget of a space', text: `This replaces what is in the ${MODULE_NAMES[module.kind]} widget of the space ${quoted(path)}.`, action: 'Replace', current: hashOf(replaceableContent(module)) }

@@ -492,6 +492,19 @@ describe('what is asked', () => {
     expect(service.getCard(card).tags).toBe('mine')
   })
 
+  it('asks only about an exam that a countdown really deletes', async () => {
+    notes.createFolder('', 'Bio')
+    await call('create_space', { path: 'Bio', empty: true })
+    await call('add_calendar_event', { kind: 'exam', title: 'Final', date: '2099-01-20', space: 'Bio' })
+    const { module_id } = await call('add_space_module', { path: 'Bio', module: { kind: 'exam' } })
+    await call('update_space_module', { path: 'Bio', module_id, date: null })
+    expect(asked()).toEqual([])
+    expect(readCalendarEvents(service.settings()[CALENDAR_SETTING])).toHaveLength(1)
+    const own = await call('add_space_module', { path: 'Bio', module: { kind: 'exam', title: 'Mine', date: '2099-02-20' } })
+    await expect(call('update_space_module', { path: 'Bio', module_id: own.module_id, date: null })).rejects.toThrow(NOT_ALLOWED)
+    expect(asked().map((q) => q.text)).toEqual(['This deletes the exam “Mine” on 2099-02-20 from the calendar.'])
+  })
+
   it('uses the spelling on disk where the file system ignores case', async () => {
     notes = new CaseInsensitiveNotes(join(dir, 'notes'))
     const intro = notes.createNote('Biology', 'Intro')
