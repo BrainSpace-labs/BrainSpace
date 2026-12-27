@@ -643,6 +643,9 @@ export interface InstallResult {
   error?: string
 }
 
+export const PLUGIN_WARNING =
+  'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
+
 export type InstallSource = 'registry' | 'local'
 
 /** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
-import type { InstallPreview, InstallResult } from '../shared/plugins'
+import { PLUGIN_WARNING, type InstallPreview, type InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { DeckFileSession } from './deckFileSession'
@@ -122,6 +122,19 @@ function devCommit(): Promise<string | null> {
       resolve(error ? null : out.trim() || null)
     )
   )
+}
+
+export async function confirmPluginInstall({ name, version, author }: InstallPreview): Promise<boolean> {
+  const { response } = await Utils.showMessageBox({
+    type: 'warning',
+    title: 'Install plug-in',
+    message: `Install ${name} ${version}${author ? ` by ${author}` : ''}?`,
+    detail: PLUGIN_WARNING,
+    buttons: ['Install', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  return response === 0
 }
 
 /** One file with one of these extensions, or null when cancelled. */
@@ -349,8 +362,11 @@ export function createHandlers(
     return folder ? plugins.stage(folder) : null
   })
   handle('plugin:registry', () => registry.list())
-  handle('plugin:stageFromRegistry', async (id: string): Promise<InstallPreview> => plugins.stage(await registry.download(id), 'registry'))
-  handle('plugin:install', (token: string): Promise<InstallResult> => plugins.installStaged(token))
+  handle('plugin:stageFromRegistry', async (id: string): Promise<InstallPreview> => {
+    const { plugin, bytes } = await registry.download(id)
+    return plugins.stage(bytes, plugin)
+  })
+  handle('plugin:install', (token: string): Promise<InstallResult | null> => plugins.installStaged(token))
   handle('plugin:discardStaged', (token: string) => plugins.discardStaged(token))
   handle('plugin:notices', () => plugins.notices())
   handle('plugin:dismissNotice', (id: string) => plugins.dismissNotice(id))

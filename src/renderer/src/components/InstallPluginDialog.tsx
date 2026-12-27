@@ -1,14 +1,11 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
+import { EXTENSION_POINTS, PERMISSIONS, PLUGIN_WARNING, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
 import { Modal } from './Modal'
 import { Alert, AlertDescription } from './shadcn/alert'
-
-export const PLUGIN_WARNING =
-  'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
 
 const SOURCES: Record<InstallSource, string> = {
   registry: 'From the BrainSpace plug-in registry. The file is the one listed there, which does not make it safe.',
@@ -38,7 +35,8 @@ export function InstallPluginDialog({
   const install = (): void => {
     setBusy(true)
     void run(async () => {
-      onInstalled(await window.api.pluginInstall(preview.token))
+      const result = await window.api.pluginInstall(preview.token)
+      if (result) onInstalled(result)
       onClose()
     }).finally(() => setBusy(false))
   }

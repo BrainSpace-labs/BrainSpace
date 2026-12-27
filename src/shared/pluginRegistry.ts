@@ -1,5 +1,5 @@
 import { appTooOld, isExtensionPoint, PERMISSIONS, PLUGIN_API, PLUGIN_ID, type ExtensionPoint, type Permission } from './plugins'
-import { parseVersion } from './version'
+import { compareVersions, isNewer, parseVersion } from './version'
 
 export const REGISTRY_SCHEMA = 2
 
@@ -29,36 +29,70 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const isPermission = (value: unknown): value is Permission => typeof value === 'string' && Object.hasOwn(PERMISSIONS, value)
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : [])
 
-function unavailableReason(api: number, minAppVersion: string | undefined, appVersion: string): string | null {
+interface Release {
+  version: string
+  extends: ExtensionPoint[]
+  permissions: Permission[]
+  size: number
+  downloadUrl: string
+  sha256: string
+  unavailable: string | null
+}
+
+function unavailableReason(release: Record<string, unknown>, api: number, appVersion: string): string | null {
+  const minAppVersion = isText(release.minAppVersion) ? release.minAppVersion : undefined
   if (appTooOld(minAppVersion, appVersion)) return `Needs BrainSpace ${minAppVersion} or newer. This is ${appVersion}.`
   if (api > PLUGIN_API) return 'Needs a newer version of BrainSpace.'
+  const point = texts(release.extends).find((value) => !isExtensionPoint(value))
+  if (point) return `Needs a newer version of BrainSpace. This one does not know the extension point “${point}”.`
+  const permission = texts(release.permissions).find((value) => !isPermission(value))
+  if (permission) return `Needs a newer version of BrainSpace. This one does not know the permission “${permission}”.`
   return null
+}
+
+function parseRelease(version: string, release: unknown, appVersion: string): Release | null {
+  if (!isObject(release) || !parseVersion(version)) return null
+  const { api, size, sha256, downloadUrl } = release
+  if (typeof api !== 'number' || !Number.isSafeInteger(size) || (size as number) <= 0) return null
+  if (!isText(downloadUrl) || !isText(sha256) || !/^[a-f0-9]{64}$/.test(sha256)) return null
+  return {
+    version,
+    extends: texts(release.extends).filter(isExtensionPoint),
+    permissions: texts(release.permissions).filter(isPermission),
+    size: size as number,
+    downloadUrl,
+    sha256,
+    unavailable: unavailableReason(release, api, appVersion)
+  }
+}
+
+function newestCompatible(versions: Record<string, unknown>, latest: Release, appVersion: string): Release {
+  const older = Object.entries(versions)
+    .map(([version, release]) => parseRelease(version, release, appVersion))
+    .filter((release) => release !== null)
+    .filter((release) => !release.unavailable && !parseVersion(release.version)!.prerelease && isNewer(latest.version, release.version))
+    .sort((a, b) => compareVersions(parseVersion(b.version)!, parseVersion(a.version)!))
+  return older[0] ?? latest
 }
 
 function parseEntry(entry: unknown, appVersion: string): RegistryRelease | null {
   if (!isObject(entry) || !isObject(entry.versions) || !isText(entry.latest)) return null
-  const release = entry.versions[entry.latest]
-  if (!isObject(release)) return null
-  const { id, name, repository, latest: version } = entry
-  const { api, size, sha256, downloadUrl, minAppVersion } = release
-  if (!isText(id) || !PLUGIN_ID.test(id) || !isText(name) || !parseVersion(version)) return null
+  const { id, name, repository } = entry
+  if (!isText(id) || !PLUGIN_ID.test(id) || !isText(name)) return null
   if (!isText(repository) || !repository.startsWith('https://github.com/')) return null
-  if (typeof api !== 'number' || !Number.isSafeInteger(size) || (size as number) <= 0) return null
-  if (!isText(downloadUrl) || !isText(sha256) || !/^[a-f0-9]{64}$/.test(sha256)) return null
+  const latest = parseRelease(entry.latest, entry.versions[entry.latest], appVersion)
+  if (!latest) return null
+  const { downloadUrl, sha256, ...release } = latest.unavailable ? newestCompatible(entry.versions, latest, appVersion) : latest
   return {
     plugin: {
       id,
       name,
-      version,
       author: isText(entry.author) ? entry.author : '',
       description: isText(entry.description) ? entry.description : '',
       tags: texts(entry.tags),
-      extends: texts(release.extends).filter(isExtensionPoint),
-      permissions: texts(release.permissions).filter(isPermission),
       repository,
-      size: size as number,
       deprecated: entry.deprecated === true,
-      unavailable: unavailableReason(api, isText(minAppVersion) ? minAppVersion : undefined, appVersion)
+      ...release
     },
     downloadUrl,
     sha256

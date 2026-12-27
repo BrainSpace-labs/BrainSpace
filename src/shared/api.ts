@@ -787,8 +787,8 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   pluginStageFolder(): Promise<InstallPreview | null>
   pluginRegistry(): Promise<RegistryPlugin[]>
   pluginStageFromRegistry(id: string): Promise<InstallPreview>
-  /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
-  pluginInstall(token: string): Promise<InstallResult>
+  /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. Null when the user declines. */
+  pluginInstall(token: string): Promise<InstallResult | null>
   /** Removes a staged plug-in the user did not want. */
   pluginDiscardStaged(token: string): Promise<void>
   /** The plug-ins turned off that the user has not been told about yet. */

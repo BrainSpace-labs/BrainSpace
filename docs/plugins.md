@@ -136,16 +136,20 @@ Installing is two steps (`plugin:stage`, `plugin:stageFolder` or `plugin:stageFr
    permissions, which BrainSpace does not check), that BrainSpace has not checked it, and whether it came from the registry or from this computer. For an update, the newly
    declared permissions are shown as well. Nothing of the plug-in has run at this point. If the user cancels,
    `plugin:discardStaged(token)` removes the staging folder.
-2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
+2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started. For a
+   plug-in from the registry the main process first asks in a system dialog, because a plug-in's window module could call
+   `plugin:install` itself.
 
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
 version aside first; if the new version fails its checks, the old one is put back and the user is told.
 
 **The registry.** `src/main/pluginRegistry.ts` reads `registry.json` (`schemaVersion` 2) of
 [plugin-registry](https://github.com/BrainSpace-labs/plugin-registry) each time the user opens **Browse** and again when
-they install, so that a plug-in taken off the list is not installed from an old copy. Only the `latest` version of each
-plug-in is offered; one that needs a newer app or `api` is shown with the reason. The file comes from the plug-in's own
-release, and is refused before unpacking when its size or SHA-256 differs from the registry's.
+they install, so that a plug-in taken off the list is not installed from an old copy. The `latest` version of each
+plug-in is offered. When it needs a newer app or `api`, or uses an extension point or permission this app does not know,
+the newest older version that fits is offered instead (no prereleases); if none fits, the latest is shown with the reason. The file comes from the plug-in's own
+release, and is refused before unpacking when its size or SHA-256 differs from the registry's, or after
+unpacking when its id or version does.
 `BRAINSPACE_PLUGIN_REGISTRY` sets another address for development, for example a local web server.
 
 ### 1.5 The plug-in manager

@@ -88,7 +88,7 @@ beforeEach(() => {
     pluginUninstall: vi.fn(() => Promise.resolve()),
     pluginStage: vi.fn(() => Promise.resolve(null)),
     pluginStageFolder: vi.fn(() => Promise.resolve(null)),
-    pluginInstall: vi.fn(() => Promise.resolve(installed)),
+    pluginInstall: vi.fn((): Promise<InstallResult | null> => Promise.resolve(installed)),
     pluginDiscardStaged: vi.fn(() => Promise.resolve())
   }
   window.api = api as unknown as BrainSpaceApi
@@ -362,6 +362,15 @@ describe('the plug-in manager', () => {
       expect(api.pluginDiscardStaged).not.toHaveBeenCalled()
       expect(document.querySelector('[role="dialog"]')).toBeNull()
       expect(host.textContent).toContain('Voice quiz was updated from 1.2.0 to 1.3.0.')
+    })
+
+    it('closes without a result when the user declines the confirmation of the main process', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      api.pluginInstall.mockResolvedValue(null)
+      await choose()
+      await act(() => Promise.resolve(inDialog('Install').click()))
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
+      expect(host.textContent).not.toContain('was updated')
     })
 
     it('says that a failed update was rolled back', async () => {

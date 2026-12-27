@@ -7,7 +7,7 @@ const DOWNLOAD = 'https://github.com/someone/voice/releases/download/v1.2.0/voic
 const archive = new TextEncoder().encode('the archive')
 const sha256 = createHash('sha256').update(archive).digest('hex')
 
-const release = { version: '1.2.0', api: 1, minAppVersion: null, extends: ['page', 'not.a.point'], permissions: ['network', 'everything'], downloadUrl: DOWNLOAD, sha256, size: archive.length }
+const release = { version: '1.2.0', api: 1, minAppVersion: null, extends: ['page'], permissions: ['network'], downloadUrl: DOWNLOAD, sha256, size: archive.length }
 const entry = {
   id: 'voice',
   name: 'Voice quiz',
@@ -28,7 +28,7 @@ function registry(json: unknown, file: () => Response = () => new Response(archi
 }
 
 describe('listing', () => {
-  it('shows the latest release, without points and permissions the app does not know', async () => {
+  it('shows the latest release', async () => {
     expect(await registry(index(entry)).list()).toEqual([
       {
         id: 'voice',
@@ -58,6 +58,23 @@ describe('listing', () => {
     expect(await reason({ minAppVersion: '0.4.1' })).toBeNull()
     expect(await reason({ minAppVersion: '0.5.0' })).toBe('Needs BrainSpace 0.5.0 or newer. This is 0.4.1.')
     expect(await reason({ api: 99 })).toBe('Needs a newer version of BrainSpace.')
+    expect(await reason({ extends: ['page', 'not.a.point'] })).toContain('does not know the extension point “not.a.point”')
+    expect(await reason({ permissions: ['everything'] })).toContain('does not know the permission “everything”')
+  })
+
+  it('offers the newest older release that fits when the latest one does not', async () => {
+    const versions = {
+      '2.0.0': { ...release, api: 99 },
+      '1.10.0': release,
+      '1.9.0': release,
+      '1.11.0-beta.1': release,
+      '1.12.0': { ...release, permissions: ['everything'] },
+      '3.0.0': release
+    }
+    const [plugin] = await registry(index({ ...entry, latest: '2.0.0', versions })).list()
+    expect(plugin).toMatchObject({ version: '1.10.0', unavailable: null })
+    const { plugin: downloaded } = await registry(index({ ...entry, latest: '2.0.0', versions })).download('voice')
+    expect(downloaded.version).toBe('1.10.0')
   })
 
   it('refuses an index it cannot read', async () => {
@@ -75,7 +92,9 @@ describe('listing', () => {
 
 describe('downloading', () => {
   it('returns the file when it is the listed one', async () => {
-    expect(new TextDecoder().decode(await registry(index(entry)).download('voice'))).toBe('the archive')
+    const { plugin, bytes } = await registry(index(entry)).download('voice')
+    expect(plugin).toMatchObject({ id: 'voice', version: '1.2.0' })
+    expect(new TextDecoder().decode(bytes)).toBe('the archive')
   })
 
   it('refuses a file that differs from the listed one', async () => {

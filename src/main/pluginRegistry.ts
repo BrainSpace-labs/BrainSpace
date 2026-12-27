@@ -36,7 +36,7 @@ export class PluginRegistry {
     return (await this.releases()).map(({ plugin }) => plugin)
   }
 
-  async download(id: string): Promise<Uint8Array> {
+  async download(id: string): Promise<{ plugin: RegistryPlugin; bytes: Uint8Array }> {
     const release = (await this.releases()).find(({ plugin }) => plugin.id === id)
     if (!release) throw new Error('This plug-in is no longer in the registry')
     const { plugin, downloadUrl, sha256 } = release
@@ -49,7 +49,7 @@ export class PluginRegistry {
     if (!bytes || createHash('sha256').update(bytes).digest('hex') !== sha256) {
       throw new Error(`${plugin.name} was not installed: the downloaded file is not the one listed in the registry.`)
     }
-    return bytes
+    return { plugin, bytes }
   }
 
   private async releases(): Promise<RegistryRelease[]> {

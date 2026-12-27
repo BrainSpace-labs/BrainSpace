@@ -21,6 +21,7 @@ import {
   appTooOld,
   parseManifest
 } from '../shared/plugins'
+import type { RegistryPlugin } from '../shared/pluginRegistry'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginBackgroundGroup } from '../shared/pluginBackgrounds'
 import type { PluginThemeGroup } from '../shared/pluginThemes'
@@ -58,6 +59,8 @@ export interface PluginTiming {
 
 const switchedOffByUser = (state: StoredPlugin | null): boolean => state?.switchedOff ?? (state?.enabled === false && state.check?.ok === true)
 
+type ListedPlugin = Pick<RegistryPlugin, 'id' | 'version'>
+
 export interface PluginManagerOptions {
   pluginsDir: string
   /** The app's data folder: plugins.json is in it, the plug-ins' own data in plugin-data/. */
@@ -69,6 +72,7 @@ export interface PluginManagerOptions {
   /** The internal MCP server, started when a plug-in asks for it. */
   mcpEndpoint: (pluginId: string) => Promise<McpEndpoint | null> | McpEndpoint | null
   revokeMcp?: (pluginId: string) => void
+  confirmInstall: (preview: InstallPreview) => Promise<boolean>
   /** The program that runs the plug-ins' scripts; the app's own runtime when left out. */
   runtime?: string
   /** The system's keychain for the plug-ins' secrets (settings starting with "_"); without one (tests) they stay in their settings file. */
@@ -108,6 +112,7 @@ interface Entry {
 
 interface Staged {
   plugin: StagedPlugin
+  preview: InstallPreview
   timer: ReturnType<typeof setTimeout>
 }
 
@@ -560,19 +565,26 @@ export class PluginManager implements Hooks {
   }
 
   /** Unpacks a .bsplugin file, a folder (a path) or the bytes of an archive for the user to look at; nothing of it runs. Throws when it is no plug-in. */
-  stage(files: string | Uint8Array, source: InstallSource = 'local'): Promise<InstallPreview> {
+  stage(files: string | Uint8Array, listed?: ListedPlugin): Promise<InstallPreview> {
     return Promise.resolve().then(() => {
       const plugin = this.unpack(files)
+      if (listed) this.refuseUnlisted(plugin, listed)
       const token = randomUUID()
       const timer = setTimeout(() => this.discardStaged(token), this.timing.stagedMs)
       timer.unref?.()
-      this.staged.set(token, { plugin, timer })
-      return this.previewOf(token, plugin.manifest, source)
+      const preview = this.previewOf(token, plugin.manifest, listed ? 'registry' : 'local')
+      this.staged.set(token, { plugin, preview, timer })
+      return preview
     })
   }
 
-  /** Installs or updates with a plug-in that was staged. Never throws. */
-  installStaged(token: string): Promise<InstallResult> {
+  /** Installs or updates with a plug-in that was staged, or returns null when the user declines. */
+  async installStaged(token: string): Promise<InstallResult | null> {
+    const preview = this.staged.get(token)?.preview
+    if (preview?.source === 'registry' && !(await this.o.confirmInstall(preview))) {
+      this.discardStaged(token)
+      return null
+    }
     return this.exclusive(async () => {
       const entry = this.staged.get(token)
       if (!entry || !existsSync(entry.plugin.dir)) {
@@ -950,6 +962,12 @@ export class PluginManager implements Hooks {
   private unpack(source: string | Uint8Array): StagedPlugin {
     if (typeof source !== 'string') return stageArchive(source, this.stagingDir)
     return statSync(source).isDirectory() ? stageFolder(source, this.stagingDir) : stageArchive(readFileSync(source), this.stagingDir)
+  }
+
+  private refuseUnlisted({ manifest, dir }: StagedPlugin, listed: ListedPlugin): void {
+    if (manifest.id === listed.id && manifest.version === listed.version) return
+    rmSync(dir, { recursive: true, force: true })
+    throw new Error(`The registry lists ${listed.id} ${listed.version}, but the downloaded file contains ${manifest.id} ${manifest.version}. It was not installed.`)
   }
 
   private previewOf(token: string, manifest: PluginManifest, source: InstallSource): InstallPreview {

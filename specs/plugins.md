@@ -169,7 +169,7 @@ and `themes` (`{ id, label }`).
 or `plugin:stageFolder()` (a folder) or `plugin:stageFromRegistry(id)` (downloaded and compared with the registry's SHA-256) unpack the plug-in into a staging folder and return what the manager shows in its
 confirmation (name, version, author, description, what it hooks into, what it declares, for an update the newly declared
 permissions, and `source`: `registry` or `local`) with a `token`, or null when the user cancelled; nothing of the plug-in runs yet. Then `plugin:install(token)` installs, checks and starts it →
-`InstallResult`, or `plugin:discardStaged(token)` throws the staged copy away. `plugin:registry()` → `RegistryPlugin[]`, the plug-ins of the registry with `unavailable` saying why one does not fit this app. `plugin:notices()`; `plugin:dismissNotice(id)`; `data:importPlugin(pluginId, formatId, deckId)` and
+`InstallResult`, or null when the user declines the system dialog that the main process shows for a plug-in from the registry, or `plugin:discardStaged(token)` throws the staged copy away. `plugin:registry()` → `RegistryPlugin[]`, the plug-ins of the registry with `unavailable` saying why one does not fit this app. `plugin:notices()`; `plugin:dismissNotice(id)`; `data:importPlugin(pluginId, formatId, deckId)` and
 `data:exportPlugin(pluginId, formatId, deckId | null)` → `ImportResult | ExportResult | null`. `app:event(name, payload)`
 reports `deck.opened`, `folder.opened` or `study.ended` to the plug-ins; any other name or an invalid payload is an error, and the channel
 is not on the host API's allowlist, so scripts cannot call it.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { DownloadIcon, ExternalLinkIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react'
 import type { RegistryPlugin } from '../../../shared/pluginRegistry'
 import { PERMISSIONS, type InstallPreview, type PluginInfo } from '../../../shared/plugins'
-import { compareVersions, parseVersion } from '../../../shared/version'
+import { isNewer } from '../../../shared/version'
 import styles from '../css/PluginBrowser.module.css'
 import { useRun } from '../hooks'
 import { errorMessage, type Notify } from '../util'
@@ -11,11 +11,6 @@ import { Badge } from './shadcn/badge'
 import { Button } from './shadcn/button'
 import { Input } from './shadcn/input'
 import { Spinner } from './shadcn/spinner'
-
-function isNewer(listed: string, installed: string): boolean {
-  const [next, current] = [parseVersion(listed), parseVersion(installed)]
-  return next !== null && current !== null && compareVersions(next, current) > 0
-}
 
 function matches(plugin: RegistryPlugin, query: string): boolean {
   const text = [plugin.name, plugin.author, plugin.description, ...plugin.tags].join(' ').toLowerCase()

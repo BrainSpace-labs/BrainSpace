@@ -29,6 +29,11 @@ export function compareVersions(a: Version, b: Version): number {
   return 0
 }
 
+export function isNewer(candidate: string, current: string): boolean {
+  const [next, now] = [parseVersion(candidate), parseVersion(current)]
+  return next !== null && now !== null && compareVersions(next, now) > 0
+}
+
 /**
  * How far `current` is behind `latest`. Before 1.0 a change of the minor number is a breaking one, as in SemVer's
  * own 0.y.z rule, so it counts as major there. A newer patch or minor version is only worth an update: the app stays

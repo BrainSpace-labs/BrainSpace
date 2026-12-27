@@ -14,7 +14,7 @@ import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
 import { SPACE_EXTENSION } from '../shared/spaceFile'
-import { ankiImporter, createHandlers, type Handlers } from './handlers'
+import { ankiImporter, confirmPluginInstall, createHandlers, type Handlers } from './handlers'
 import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
@@ -107,6 +107,7 @@ const plugins = new PluginManager({
   },
   mcpEndpoint: (pluginId: string): Promise<McpEndpoint | null> => internalMcp.endpoint(pluginId),
   revokeMcp: (pluginId: string) => internalMcp.revoke(pluginId),
+  confirmInstall: confirmPluginInstall,
   runtime: process.execPath,
   secrets: systemSecrets('BrainSpace plug-ins'),
   appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)

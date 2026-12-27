@@ -19,13 +19,14 @@ A plug-in with settings of its own gets its own page in the list below **Plug-in
 
 - **Browse** lists the plug-ins of the BrainSpace plug-in registry. Search by name, author, description or tag, then click
   **Install**, or **Update** when a newer version than yours is listed. BrainSpace loads the list from GitHub when you
-  open **Browse**, and downloads a plug-in only when you click. A plug-in that needs a newer BrainSpace says so instead.
+  open **Browse**, and downloads a plug-in only when you click. If the newest version needs a newer
+  BrainSpace, **Browse** offers the newest older version that fits, or says why none does.
 - **Installed** lists the plug-ins you have. There, **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
 - After the download, or after you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
   you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it says it
   does, whether it comes from the registry or from this computer, and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes
-  from.
+  from. For a plug-in from the registry, a system dialog then asks once more.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
   version says it does that the old one did not. If the new version fails its checks, the old version is put back
   and the manager says so.
