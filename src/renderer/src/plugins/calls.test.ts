@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi, Heatmap, StudySession } from '../../../shared/api'
 import { applyCalendarChange, type CalendarChange, type CalendarEvent } from '../../../shared/calendar'
 import { updateCalendar } from '../calendarStore'
-import { loadSettings } from '../settings'
+import { loadSettings, storedSetting, updateSetting } from '../settings'
 import { pluginCallsOf } from './calls'
 
 const session = { item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: false } as StudySession
@@ -130,5 +130,61 @@ describe('the calls a window module gets', () => {
     await pluginCallsOf(app as unknown as BrainSpaceApi).changeCalendarEntries({ upsert: [fromPlugin], remove: [] })
     updateCalendar((events) => [...events, fromUser])
     expect(stored.calendar).toEqual([own, fromPlugin, fromUser])
+  })
+
+  describe('while the calendar is read again after a change', () => {
+    const own = { ...exam, id: 'own' }
+    const fromPlugin = { ...exam, id: 'plugin' }
+    const fromUser = { ...exam, id: 'user' }
+    const readList = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : [])
+
+    async function changeWithDelayedAnswer() {
+      const stored: Record<string, unknown> = { calendar: [own], dashboard: ['old'] }
+      const answers: (() => void)[] = []
+      let delayed = false
+      const app = {
+        settings: () => {
+          const answer = { ...stored }
+          return delayed ? new Promise((resolve) => answers.push(() => resolve(answer))) : Promise.resolve(answer)
+        },
+        setSetting: (key: string, value: unknown) => {
+          stored[key] = value
+          return Promise.resolve()
+        },
+        changeCalendarEvents: (change: CalendarChange) => {
+          stored.calendar = applyCalendarChange(stored.calendar, change)
+          return Promise.resolve()
+        }
+      }
+      vi.stubGlobal('window', { api: app })
+      await loadSettings()
+      delayed = true
+      const changed = pluginCallsOf(app as unknown as BrainSpaceApi).changeCalendarEntries({ upsert: [fromPlugin], remove: [] })
+      await vi.waitFor(() => expect(answers).toHaveLength(1))
+      const answerAll = async () => {
+        delayed = false
+        answers.forEach((answer) => answer())
+        await changed
+      }
+      return { stored, answerAll }
+    }
+
+    it('keep another setting the user changed meanwhile', async () => {
+      const { stored, answerAll } = await changeWithDelayedAnswer()
+      updateSetting('dashboard', readList, () => ['new'])
+      await answerAll()
+      expect(storedSetting('dashboard')).toEqual(['new'])
+      expect(storedSetting('calendar')).toEqual([own, fromPlugin])
+      updateSetting('dashboard', readList, (now) => [...now, 'more'])
+      expect(stored.dashboard).toEqual(['new', 'more'])
+    })
+
+    it('keep a calendar edit the user made meanwhile', async () => {
+      const { stored, answerAll } = await changeWithDelayedAnswer()
+      updateCalendar((events) => [...events, fromUser])
+      await answerAll()
+      expect(storedSetting('calendar')).toEqual([own, fromUser])
+      expect(stored.calendar).toEqual([own, fromUser])
+    })
   })
 })
