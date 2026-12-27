@@ -981,7 +981,7 @@ export class InternalMcp {
     }
     this.started ??= this.start()
     const url = await this.started
-    return url ? { url, token } : null
+    return url ? { url, token, asksUser: true } : null
   }
 
   revoke(pluginId: string): void {

@@ -186,6 +186,11 @@ names the plug-in and what would be lost. It asks before:
 - resetting progress (`forget_cards`, `forget_decks`, `forget_in_space`);
 - taking back an earlier change (`undo_change`, `undo_space_change`, `undo_calendar_change`).
 
+`backend.host('mcp')` answers with `asksUser: true` next to `url` and `token` in every version that asks. With it, leave
+out a question of your own for these tools, or the user is asked twice; an older app does not have it, so ask yourself
+there. The app waits up to 2 minutes for an answer, and longer when several questions wait, so give such a call more
+time than that.
+
 It does not ask for reading, adding, tags, renaming, moving, suspending, bookmarks, due dates, colors or options, for a
 note's new text that still contains all of the old one, or for tools that plug-ins add. The user's own MCP server never
 asks.
