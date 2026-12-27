@@ -27,6 +27,7 @@ import {
   relocateSpaces,
   unsorted,
   withLook,
+  withPrivate,
   type Space,
   type SpaceColor,
   type SpaceGroup,
@@ -40,6 +41,7 @@ import { privateFolderOf, readSharedSpaces, SHARED_SPACES_SETTING, sharedWith } 
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
 import { planNewItems } from './newItems'
+import { checkSharing, shareWithOthers } from './mcpSharing'
 import { undoOnly } from './mcpUndo'
 import type { Notes } from './notes'
 import type { Service } from './service'
@@ -495,7 +497,7 @@ export function registerSpaceTools(
     'update_space_module',
     {
       description:
-        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size, a link's address, title and whether it shows in the space) or place (a group, before another module). Items replace the list; give id to keep an item.",
+        "Change a module: its width, fold, content (text html, a to-do list's title and items, an exam's title and date, an image and its size, a link's address, title and whether it shows in the space) or place (a group, before another module). Items replace the list; give id to keep an item. Out of a group that is only for the user, the module stays only for the user.",
       inputSchema: {
         path,
         module_id: z.string(),
@@ -536,7 +538,10 @@ export function registerSpaceTools(
                 }
             : found.kind === 'exam' ? { ...changeExam(p, found, title, date), ...base }
               : { ...found, ...base }
-          const replaced: Space = { ...s, groups: s.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === module_id ? next : m)) })) }
+          const from = s.groups.find((g) => g.modules.includes(found))
+          const into = s.groups.find((g) => g.id === group_id)
+          const kept = from?.private && into && !into.private ? withPrivate(next, true) : next
+          const replaced: Space = { ...s, groups: s.groups.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === module_id ? kept : m)) })) }
           const target = group_id ?? s.groups.find((g) => g.modules.some((m) => m.id === module_id))?.id
           if (!target || !replaced.groups.some((g) => g.id === target)) throw new Error(`There is no group ${group_id}`)
           return group_id || before_module_id ? moveModule(replaced, module_id, { group: target, before: before_module_id }) : replaced
@@ -586,17 +591,6 @@ export function registerSpaceTools(
   }
   const folderPath = z.string().describe('A folder of the notes folder; "" is its top level')
   const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro" or "Semester 1/Intro.md"')
-
-  const shareWithOthers = z
-    .boolean()
-    .optional()
-    .describe('Set to true only when the user agreed that the other members of the shared space get the item. Needed to move something out of "Only for me" (the folder "Private" of a shared space) into the space')
-  const checkSharing = (from: string, folder: string, agreed: boolean | undefined): { shared_with_members_of?: string } => {
-    const space = service.spaceThatWouldGet(from, folder)
-    if (space === null) return {}
-    if (!agreed) throw new Error(`This is in "Only for me". In "${folder}" all members of the shared space "${space}" would get it. Ask the user, then call again with share_with_others: true`)
-    return { shared_with_members_of: space }
-  }
 
   server.registerTool(
     'list_notes',
@@ -752,7 +746,7 @@ export function registerSpaceTools(
     ({ path: given, folder, share_with_others }) => {
       const p = existing(given)
       service.checkFolderMove(p, folder)
-      const shared = checkSharing(p, folder, share_with_others)
+      const shared = checkSharing(service, p, folder, share_with_others)
       const to = access.notes().move(p, folder)
       relocate(p, to)
       changed({ summary: `Moved "${p}" to "${to}"` })
@@ -780,7 +774,7 @@ export function registerSpaceTools(
     'file_deck',
     { description: 'File a deck in a folder, or take it out of its folder with folder: null. Out of "Only for me" into its shared space the other members get it: that needs share_with_others.', inputSchema: { deck_id: z.number().int(), folder: z.string().nullable(), share_with_others: shareWithOthers }, annotations: { idempotentHint: true } },
     ({ deck_id, folder, share_with_others }) => {
-      const shared = checkSharing(service.folderOfDeck(deck_id) ?? '', folder ?? '', share_with_others)
+      const shared = checkSharing(service, service.folderOfDeck(deck_id) ?? '', folder ?? '', share_with_others)
       service.moveDeckToFolder(deck_id, folder, access.notes().tree())
       changed({ summary: folder ? `Filed deck ${deck_id} in "${folder}"` : `Took deck ${deck_id} out of its folder` })
       return text({ deck_id, folder, ...shared })

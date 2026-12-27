@@ -20,6 +20,7 @@ import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './plugin
 import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
+import { checkCardSharing, checkDeckSharing, shareWithOthers, type Shared } from './mcpSharing'
 import { undoOnly } from './mcpUndo'
 import type { Service } from './service'
 
@@ -374,6 +375,7 @@ export function registerTools(
         deck_id: deckId,
         name: z.string().min(1).optional().describe('New name for this level (no "::")'),
         parent_id: deckId.nullable().optional().describe('Move the deck, with its subdecks and cards, below this deck; null for the top level'),
+        share_with_others: shareWithOthers,
         ...look,
         background_image: z.string().nullable().optional().describe("An image file name from add_image, shown behind the deck's dashboard; null removes it"),
         options: z
@@ -392,10 +394,11 @@ export function registerTools(
       },
       annotations: { idempotentHint: true }
     },
-    ({ deck_id, name, parent_id, description: about, icon, background_image, options }) => {
+    ({ deck_id, name, parent_id, share_with_others, description: about, icon, background_image, options }) => {
       const deck = deckById(deck_id)
       service.knownDeck(parent_id)
       if (background_image && media.read(background_image) === null) throw new Error(`There is no image "${background_image}"; add_image stores one`)
+      const shared = parent_id == null ? {} : checkDeckSharing(service, deck_id, parent_id, share_with_others)
       changing(() => {
         if (name !== undefined && name !== deck.name) service.renameDeck(deck_id, name)
         if (parent_id !== undefined && parent_id !== deck.parentId) service.moveDeck(deck_id, parent_id)
@@ -419,7 +422,7 @@ export function registerTools(
           })
         }
       }, () => ({ summary: `Changed the deck ${deck.path}` }))
-      return text(deckDetails(deck_id))
+      return text({ ...deckDetails(deck_id), ...shared })
     }
   )
 
@@ -550,11 +553,13 @@ export function registerTools(
         back: z.string().min(1).optional(),
         tags: z.string().optional(),
         deck_id: deckId.optional(),
+        share_with_others: shareWithOthers,
         variants: variants.optional().describe('Replaces all of the card\'s variants; [] removes them; leave out to keep them')
       }
     },
-    ({ id, front, back, tags, deck_id, variants: given }) => {
+    ({ id, front, back, tags, deck_id, share_with_others, variants: given }) => {
       const card = service.getCard(id)
+      const shared = deck_id === undefined ? {} : checkCardSharing(service, [id], deck_id, share_with_others)
       changing(
         () =>
           service.updateCard(id, {
@@ -566,7 +571,7 @@ export function registerTools(
           }),
         () => ({ summary: `Changed the card “${shortText(card.front)}” in ${card.deckName}` })
       )
-      return text(cardSummary(service.getCard(id)))
+      return text({ ...cardSummary(service.getCard(id)), ...shared })
     }
   )
 
@@ -576,12 +581,24 @@ export function registerTools(
       description: `${description('update_cards')} Each entry changes one card like update_card; fields left out stay.`,
       // each entry is checked on its own in the handler, so one wrong entry does not refuse the others; the
       // assistant still sees the entry's fields
-      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) }
+      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200), share_with_others: shareWithOthers }
     },
-    ({ cards }) => {
+    ({ cards, share_with_others }) => {
       const checked = cards.map((raw) => ({ raw, entry: batchEntry.safeParse(raw) }))
       const invalid = checked.flatMap(({ raw, entry }) => (entry.success ? [] : [{ id: idOf(raw), error: zodMessage(entry.error) }]))
-      const valid = checked.flatMap(({ entry }) => (entry.success ? [entry.data] : []))
+      const refused: { id: number; error: string }[] = []
+      const sharing = new Map<number, Shared>()
+      const valid = checked.flatMap(({ entry }) => {
+        if (!entry.success) return []
+        const { id, deck_id } = entry.data
+        try {
+          if (deck_id !== undefined) sharing.set(id, checkCardSharing(service, [id], deck_id, share_with_others))
+          return [entry.data]
+        } catch (e) {
+          refused.push({ id, error: e instanceof Error ? e.message : String(e) })
+          return []
+        }
+      })
       const result = changing(
         () =>
           service.updateCards(
@@ -595,12 +612,12 @@ export function registerTools(
             }))
           ),
         (r) => ({
-          summary: `Changed ${cardWord(r.updated.length)}${r.failed.length + invalid.length ? `; ${cardWord(r.failed.length + invalid.length)} not` : ''}`,
+          summary: `Changed ${cardWord(r.updated.length)}${r.failed.length + invalid.length + refused.length ? `; ${cardWord(r.failed.length + invalid.length + refused.length)} not` : ''}`,
           ...(r.token !== null && { undoToken: r.token })
         })
       )
       // the ones that failed, with why: fix only those and send them again
-      return text({ updated: result.updated.length, failed: [...invalid, ...result.failed], undo_token: result.token })
+      return text({ updated: result.updated.length, failed: [...invalid, ...refused, ...result.failed], undo_token: result.token, ...result.updated.reduce<Shared>((all, id) => ({ ...all, ...sharing.get(id) }), {}) })
     }
   )
 
@@ -722,15 +739,16 @@ export function registerTools(
 
   server.registerTool(
     'move_cards',
-    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
-    ({ ids: given, deck_id }) => {
+    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId, share_with_others: shareWithOthers } },
+    ({ ids: given, deck_id, share_with_others }) => {
       const target = deckById(deck_id)
       const cardIds = service.knownCards(given)
+      const shared = checkCardSharing(service, cardIds, deck_id, share_with_others)
       const undoToken = changing(
         () => service.moveCards(cardIds, deck_id),
         (token) => ({ summary: `Moved ${cardWord(cardIds.length)} to ${target.path}`, undoToken: token })
       )
-      return text({ moved: cardIds.length, to: target.path, undo_token: undoToken })
+      return text({ moved: cardIds.length, to: target.path, undo_token: undoToken, ...shared })
     }
   )
 
