@@ -5,11 +5,22 @@ import { MAX_IMAGE_BYTES } from './media'
 const MAX_REDIRECTS = 5
 
 const local = new BlockList()
-for (const [net, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16]] as const)
+for (const [net, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const)
   local.addSubnet(net, prefix, 'ipv4')
-for (const [net, prefix] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10]] as const) local.addSubnet(net, prefix, 'ipv6')
+for (const [net, prefix] of [['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['64:ff9b:1::', 48], ['2002::', 16]] as const) local.addSubnet(net, prefix, 'ipv6')
 
-const isLocal = (address: string): boolean => local.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
+const nat64 = new BlockList()
+nat64.addSubnet('64:ff9b::', 96, 'ipv6')
+
+function ipv4Behind(address: string): string {
+  const [high, low] = new URL(`http://[${address}]`).hostname.slice(1, -1).split(':').slice(-2).map((part) => parseInt(part || '0', 16))
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.')
+}
+
+export function isLocal(address: string): boolean {
+  if (isIP(address) !== 6) return local.check(address, 'ipv4')
+  return local.check(address, 'ipv6') || (nat64.check(address, 'ipv6') && local.check(ipv4Behind(address), 'ipv4'))
+}
 
 /** Only the web: an assistant led by a page it read must not fetch this computer's files or the local network. */
 export async function checkImageAddress(url: URL): Promise<void> {

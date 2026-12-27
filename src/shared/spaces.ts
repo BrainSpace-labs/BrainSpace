@@ -22,6 +22,8 @@ export interface SpaceLook {
 
 const BACKGROUND_KEY = /^plugin:[a-z0-9][a-z0-9._-]*\/[a-z][a-z0-9-]*$/
 
+export const pluginOfBackground = (background: string): string => background.slice('plugin:'.length).split('/')[0]
+
 export const lookOf = ({ color, pattern, background }: SpaceLook): SpaceLook => ({ color, pattern, ...(background && { background }) })
 
 export function withLook<T extends SpaceLook>(target: T, look: SpaceLook): T {
@@ -62,15 +64,16 @@ export type SpaceModuleKind =
   /** The part of the app's calendar that belongs to the space. */
   | { kind: 'calendar' }
   | { kind: 'exam'; title: string; date: string | null; eventId?: string }
-  | { kind: 'plugin'; pluginId: string; blockId: string }
+  | { kind: 'plugin'; pluginId: string; blockId: string; title?: string; pluginName?: string }
 
 /** A module: what it shows, how many of the four columns it spans, and whether it is folded. */
-export type SpaceModule = SpaceModuleKind & { id: string; w: number; collapsed: boolean }
+export type SpaceModule = SpaceModuleKind & { id: string; w: number; collapsed: boolean; private?: true }
 
 export interface SpaceGroup {
   id: string
   title: string
   collapsed: boolean
+  private?: true
   modules: SpaceModule[]
 }
 
@@ -120,6 +123,11 @@ const WIDTHS: Record<SpaceModuleKind['kind'], number> = {
   plugin: 2
 }
 
+export function nameOfPluginId(id: string): string {
+  const words = id.replace(/[-_.]+/g, ' ').trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : id
+}
+
 export const newId = (): string => Math.random().toString(36).slice(2, 10)
 
 /** A new module of a kind, at its usual width. */
@@ -136,7 +144,11 @@ export const newGroup = (title: string, modules: SpaceModule[] = []): SpaceGroup
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown, fallback: T): T =>
   list.includes(value as T) ? (value as T) : fallback
+const LABEL_LIMIT = 200
+const readLabel = <K extends string>(key: K, value: unknown): { [P in K]?: string } =>
+  (typeof value === 'string' && value !== '' ? { [key]: value.slice(0, LABEL_LIMIT) } : {}) as { [P in K]?: string }
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+const readPrivate = (v: unknown): { private?: true } => (v === true ? { private: true } : {})
 
 export function readSpaceDefaults(stored: unknown): SpaceDefaults {
   const s = (stored && typeof stored === 'object' ? stored : {}) as Partial<Record<keyof SpaceDefaults, unknown>>
@@ -189,7 +201,9 @@ function readKind(r: Record<string, unknown>): SpaceModuleKind | null {
       return { kind: 'exam', title: text(r.title), date: isLocalDate(r.date) ? r.date : null, ...(typeof r.eventId === 'string' && r.eventId && { eventId: r.eventId }) }
     // a plug-in's block stays while its plug-in is off, to come back with it
     case 'plugin':
-      return typeof r.pluginId === 'string' && typeof r.blockId === 'string' ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId } : null
+      return typeof r.pluginId === 'string' && typeof r.blockId === 'string' 
+        ? { kind: 'plugin', pluginId: r.pluginId, blockId: r.blockId, ...readLabel('title', r.title), ...readLabel('pluginName', r.pluginName) }
+        : null
   }
   return null
 }
@@ -200,7 +214,7 @@ function readModule(raw: unknown): SpaceModule | null {
   const kind = readKind(r)
   if (!kind || typeof r.id !== 'string') return null
   const w = Math.min(Math.max(Math.round(Number(r.w)) || WIDTHS[kind.kind], 1), COLUMNS)
-  return { ...kind, id: r.id, w, collapsed: r.collapsed === true }
+  return { ...kind, id: r.id, w, collapsed: r.collapsed === true, ...readPrivate(r.private) }
 }
 
 function readSpace(raw: unknown): Space | null {
@@ -209,7 +223,7 @@ function readSpace(raw: unknown): Space | null {
   const groups = (Array.isArray(r.groups) ? r.groups : []).flatMap((g): SpaceGroup[] => {
     if (!g || typeof g !== 'object' || typeof (g as SpaceGroup).id !== 'string') return []
     const modules = Array.isArray((g as SpaceGroup).modules) ? (g as SpaceGroup).modules.map(readModule).filter((m): m is SpaceModule => m !== null) : []
-    return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, modules }]
+    return [{ id: (g as SpaceGroup).id, title: text((g as SpaceGroup).title), collapsed: (g as SpaceGroup).collapsed === true, ...readPrivate((g as SpaceGroup).private), modules }]
   })
   const icon = typeof r.icon === 'string' && /^[A-Z][A-Za-z0-9]*$/.test(r.icon) ? { icon: r.icon } : {}
   return { color: oneOf(SPACE_COLORS, r.color, 'plain'), pattern: oneOf(SPACE_PATTERNS, r.pattern, 'none'), ...readBackground(r.background), ...icon, ...readSeen(r.seen), groups: withoutRepeats(groups) }
@@ -281,6 +295,11 @@ export function generateSpace(children: readonly ContentNode[], defaults: SpaceD
     newGroup('PDFs', of('pdf'))
   ].filter((g) => g.modules.length > 0)
   return { ...lookOf(defaults), seen: [], groups }
+}
+
+export function withPrivate<T extends SpaceModule | SpaceGroup>(part: T, isPrivate: boolean): T {
+  const { private: _, ...rest } = part
+  return { ...rest, ...(isPrivate && { private: true }) } as T
 }
 
 /** Moves a module before or after another one, or to the end of a group, also into another group. */

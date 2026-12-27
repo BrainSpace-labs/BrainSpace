@@ -27,6 +27,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type Impor
 import { findFolder } from '../shared/folders'
 import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { isPrivateFolder, movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedByMove, sharedWith } from '../shared/sharedSpaces'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
@@ -416,12 +417,36 @@ export class Service {
       Object.fromEntries(Object.entries(limits).flatMap(([path, o]) => (!isWithin(path, from) ? [[path, o]] : to === null ? [] : [[movedPath(path, from, to), o]])))
     )
     const folders = this.deckFolders()
+    const spaces = readSharedSpaces(this.settings()[SHARED_SPACES_SETTING])
     for (const [id, path] of Object.entries(folders)) {
       if (!isWithin(path, from)) continue
-      if (to === null) delete folders[id]
+      const space = sharedWith(spaces, path)
+      if (to === null && space) folders[id] = isWithin(space.path, from) ? path : space.path
+      else if (to === null) delete folders[id]
       else folders[id] = movedPath(path, from, to)
     }
     this.setSetting('deckFolders', folders)
+    if (to === null || !spaces.some((mount) => isWithin(mount.path, from))) return
+    this.setSetting(SHARED_SPACES_SETTING, Object.fromEntries(relocateSharedSpaces(spaces, from, to).map(({ doc, path }) => [doc, path])))
+  }
+
+  checkRename(path: string): void {
+    if (isPrivateFolder(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path)) throw new Error('The folder “Only for me” of a shared space keeps its name.')
+  }
+
+  checkFolderMove(path: string, folder: string): void {
+    if (movesIntoShared(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)) throw new Error('A shared space cannot be inside another shared space.')
+  }
+
+  spaceThatWouldGet(path: string, folder: string): string | null {
+    return sharedByMove(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)?.path ?? null
+  }
+
+  folderOfDeck(id: number): string | null {
+    const decks = new Map(this.decks().map((deck) => [deck.id, deck]))
+    let deck = decks.get(id)
+    while (deck?.parentId != null) deck = decks.get(deck.parentId)
+    return deck ? (this.deckFolders()[deck.id] ?? null) : null
   }
 
   /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */
@@ -731,7 +756,7 @@ export class Service {
     const total = deckId === null ? this.store.cardStatRows(null).length : this.store.cardCount(deckId)
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     const start = Math.max(Math.trunc(offset) || 0, 0)
-    return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
+    return { total, cards: this.store.cardPage(deckId, n, start).map(record) }
   }
 
   /** Every card of the decks and their subdecks, in creation order, for printing. */
@@ -739,7 +764,6 @@ export class Service {
     return this.store.cardsForExport(deckIds).map(record)
   }
 
-  /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
@@ -1196,6 +1220,10 @@ export class Service {
 
   settings(): Record<string, unknown> {
     return this.store.settings()
+  }
+
+  setting(key: string): unknown {
+    return this.store.setting(key)
   }
 
   setSetting(key: string, value: unknown): void {

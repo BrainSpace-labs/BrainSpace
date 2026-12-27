@@ -6,7 +6,7 @@ export const MCP_TOOLS = [
   { name: 'update_deck', description: 'Change a deck: name, place in the tree, description, icon, background image and study options.' },
   { name: 'delete_deck', description: 'Delete a deck with its subdecks and cards; can be undone with undo_change.' },
   { name: 'list_cards', description: 'All cards of a deck (with subdecks) or of all decks, page by page, with the total.' },
-  { name: 'search_cards', description: 'Find cards by text or tag, in one deck (with subdecks) or all; add is:bookmarked to find only bookmarked cards.' },
+  { name: 'search_cards', description: 'Find the cards that have each word of a query in their front, back or tags, best match first, in one deck (with subdecks) or all; add is:bookmarked to find only bookmarked cards.' },
   { name: 'add_cards', description: 'Add cards to a deck, creating it if needed, with variants such as multiple choice or cloze; duplicates are skipped.' },
   { name: 'add_image', description: 'Store an image (from a web address, a file on this Mac, or base64) to show on cards.' },
   { name: 'update_card', description: "Change a card's front, back, tags, deck or variants (multiple choice, true/false, matching, cloze, ordering, typed answer)." },

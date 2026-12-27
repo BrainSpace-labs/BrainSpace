@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -36,7 +37,9 @@ function show(initial: string): EditorView {
       noteNames={['Synapses', 'Week 1']} onOpenNote={opened} />
   }
   act(() => root.render(<Editor />))
-  return EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  act(() => void forceParsing(view, view.state.doc.length, 10_000))
+  return view
 }
 const shown = (): string[] => [...host.querySelectorAll('.cm-line')].map((line) => line.textContent)
 /** Focuses the editor (CodeMirror notices a little later) and puts the caret or selection there. */

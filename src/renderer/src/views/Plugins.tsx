@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { CheckIcon, FileUpIcon, FolderUpIcon, PlayIcon, PuzzleIcon, RefreshCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
-import { CHECK_STEP_LABELS, EXTENSION_POINTS, PERMISSIONS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
+import { CHECK_STEP_LABELS, EXTENSION_POINTS, type InstallPreview, type InstallResult, type PluginInfo, type PluginStatus } from '../../../shared/plugins'
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
 import { Modal } from '../components/Modal'
+import { PluginPermissions } from '../components/PluginPermissions'
+import { SettingRow, SettingsSection, SettingsSwitch } from '../components/SettingsFields'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { Spinner } from '../components/shadcn/spinner'
@@ -20,7 +22,9 @@ const STATUS: Record<PluginStatus, { label: string; style: string }> = {
   checking: { label: 'Checking…', style: styles.statusChecking },
   failed: { label: 'Turned off: failed its check', style: styles.statusFailed },
   disabled: { label: 'Off', style: styles.statusDisabled },
-  waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking }
+  blocked: { label: 'Blocked', style: styles.statusFailed },
+  waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking },
+  unconfirmed: { label: 'Needs your agreement', style: styles.statusFailed }
 }
 
 const nameOf = (plugins: readonly PluginInfo[], id: string): string => plugins.find((p) => p.id === id)?.name ?? id
@@ -109,11 +113,14 @@ export function Plugins({ notify }: { notify: Notify }) {
               plugin={plugin}
               plugins={plugins}
               notify={notify}
+              onReview={() => void run(async () => setPreview(await window.api.pluginReview(plugin.id)))}
               onUninstall={() => setUninstalling(plugin)}
             />
           ))}
         </div>
       )}
+
+      <DeveloperMode notify={notify} />
 
       {preview && (
         <InstallPluginDialog preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
@@ -123,7 +130,37 @@ export function Plugins({ notify }: { notify: Notify }) {
   )
 }
 
-function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onUninstall: () => void }) {
+function DeveloperMode({ notify }: { notify: Notify }) {
+  const [on, setOn] = useState(false)
+  const run = useRun(notify)
+
+  useEffect(() => {
+    window.api.pluginDeveloperMode?.().then(setOn).catch((e) => notify(errorMessage(e), 'error'))
+  }, [notify])
+
+  const change = (next: boolean): void => {
+    setOn(next)
+    void run(() =>
+      window.api.pluginSetDeveloperMode(next).catch((e) => {
+        setOn(!next)
+        throw e
+      })
+    )
+  }
+
+  return (
+    <SettingsSection title="For plug-in authors">
+      <SettingRow
+        label="Developer mode"
+        description="Runs plug-ins that were copied in or changed outside BrainSpace without asking you; when you turn it off, those you have not agreed to stop until you do."
+      >
+        <SettingsSwitch checked={on} onCheckedChange={change} />
+      </SettingRow>
+    </SettingsSection>
+  )
+}
+
+function PluginRow({ plugin, plugins, notify, onReview, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onReview: () => void; onUninstall: () => void }) {
   const run = useRun(notify)
   const runItem = useRunMenuItem()
   const status = STATUS[plugin.status]
@@ -142,7 +179,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
         </div>
         <div className={styles.controls}>
           <span className={`${styles.status} ${status.style}`}>
-            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
+            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' || plugin.status === 'blocked' || plugin.status === 'unconfirmed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
             {status.label}
           </span>
           <label className="switch">
@@ -151,7 +188,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
               role="switch"
               aria-label={`Turn ${plugin.name} ${plugin.enabled ? 'off' : 'on'}`}
               checked={plugin.enabled}
-              disabled={plugin.status === 'checking'}
+              disabled={plugin.status === 'checking' || plugin.status === 'blocked'}
               onChange={(e) => void run(() => window.api.pluginSetEnabled(plugin.id, e.target.checked))}
             />
             <span className="switch-track" />
@@ -160,6 +197,10 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
       </div>
 
       {plugin.description && <p className={styles.description}>{plugin.description}</p>}
+
+      {plugin.status === 'unconfirmed' && (
+        <p className={styles.description}>It was copied in or changed outside BrainSpace. It does not run until you agree.</p>
+      )}
 
       {(plugin.requires.length > 0 || plugin.neededBy.length > 0) && (
         <div className={`muted small ${styles.relations}`}>
@@ -186,19 +227,7 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
             </ul>
           )}
         </div>
-        <div>
-          <h3 className={styles.factTitle}>What it says it does</h3>
-          <p className={`muted small ${styles.note}`}>Declared by the plug-in; BrainSpace does not check or limit it.</p>
-          {plugin.permissions.length === 0 ? (
-            <span className="muted small">Declares nothing (not checked)</span>
-          ) : (
-            <ul className={styles.bullets}>
-              {plugin.permissions.map((permission) => (
-                <li key={permission}>{PERMISSIONS[permission] ?? permission}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <PluginPermissions api={plugin.api} permissions={plugin.permissions} hasUi={plugin.hasUi} hasBackend={plugin.hasBackend} />
       </div>
 
       {plugin.menuItems.length > 0 && (
@@ -259,6 +288,11 @@ function PluginRow({ plugin, plugins, notify, onUninstall }: { plugin: PluginInf
       )}
 
       <div className={styles.actions}>
+        {plugin.status === 'unconfirmed' && (
+          <Button size="sm" onClick={onReview}>
+            Review…
+          </Button>
+        )}
         <Button variant="outline" size="sm" disabled={plugin.status === 'checking'} onClick={() => void run(() => window.api.pluginReload(plugin.id))}>
           <RefreshCwIcon /> Reload
         </Button>

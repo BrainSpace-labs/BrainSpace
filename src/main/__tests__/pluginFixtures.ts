@@ -10,7 +10,7 @@ const BACKEND = join(import.meta.dirname, '..', '..', 'shared', 'pluginBackend.t
 
 let backendSource: string | null = null
 
-function backendModule(): string {
+export function backendModule(): string {
   backendSource ??= stripTypeScriptTypes(readFileSync(BACKEND, 'utf8'))
   return backendSource
 }
@@ -22,4 +22,9 @@ export function copyFixture(name: string, parent: string, as: string = name): st
   cpSync(join(FIXTURES, name), dir, { recursive: true })
   writeFileSync(join(dir, 'backend.mjs'), backendModule())
   return dir
+}
+
+export function turnOnDeveloperMode(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(dataDir, 'plugins.json'), JSON.stringify({ developerMode: true }))
 }
