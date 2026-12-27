@@ -816,6 +816,18 @@ describe('installing after a look', () => {
     expect((await manager.stage(archive, { id: 'ui-only', version: '1.0.0' })).source).toBe('registry')
   })
 
+  it('remembers whether the installed plug-in came from the registry, and names it when another replaces it', async () => {
+    const folder = source('ui-only')
+    const listed = { id: 'ui-only', version: '1.0.0' }
+    await manager.installStaged((await manager.stage(packFolder(folder), listed)).token)
+    expect(info('ui-only').fromRegistry).toBe(true)
+    withManifest(folder, { name: 'Another', author: 'Bo' })
+    const local = await manager.stage(folder)
+    expect(local.installed).toMatchObject({ name: 'UI only', version: '1.0.0' })
+    await manager.installStaged(local.token)
+    expect(info('ui-only')).toMatchObject({ name: 'Another', fromRegistry: false })
+  })
+
   it('refuses a registry file with another id or version than the listed one', async () => {
     const archive = packFolder(source('ui-only'))
     await expect(manager.stage(archive, { id: 'voice', version: '1.0.0' })).rejects.toThrow('The registry lists voice 1.0.0')
@@ -926,7 +938,7 @@ describe('installing after a look', () => {
     await manager.install(folder)
     withManifest(folder, { version: '2.0.0', permissions: ['cards', 'network', 'programs'] })
     const preview = await manager.stage(folder)
-    expect(preview.installed).toEqual({ version: '1.0.0', permissions: ['cards'] })
+    expect(preview.installed).toEqual({ name: 'Fake hooks', author: 'Tests', version: '1.0.0', permissions: ['cards'] })
     expect(preview.newPermissions).toEqual(['network', 'programs'])
     expect(info('fake-hooks').version).toBe('1.0.0')
     const result = await manager.installStaged(preview.token)

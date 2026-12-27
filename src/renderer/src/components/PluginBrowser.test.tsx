@@ -85,7 +85,7 @@ it('finds plug-ins by every word in name, author, description or tags', async ()
 })
 
 it('offers an update only for an older installed version', async () => {
-  await show([{ id: 'voice', version: '1.1.0' }, { id: 'atlas', version: '1.2.0' }])
+  await show([{ id: 'voice', version: '1.1.0', fromRegistry: true }, { id: 'atlas', version: '1.2.0', fromRegistry: true }])
   expect(button('Update Voice quiz')).toBeDefined()
   expect(host.textContent).toContain('Version 1.1.0 is installed.')
   expect(button('Install Atlas')).toBeUndefined()
@@ -105,9 +105,16 @@ it('names the web hosts a plug-in connects to', async () => {
 })
 
 it('offers the install again when the installed version cannot be read or compared', async () => {
-  await show([{ id: 'voice', version: '' }, { id: 'atlas', version: '1.0' }])
+  await show([{ id: 'voice', version: '', fromRegistry: true }, { id: 'atlas', version: '1.0', fromRegistry: true }])
   expect(button('Install Voice quiz')).toBeDefined()
   expect(button('Install Atlas')).toBeDefined()
+})
+
+it('says that it replaces a plug-in with the same id that did not come from the registry', async () => {
+  await show([{ id: 'voice', name: 'My voice', version: '1.1.0', fromRegistry: false }])
+  expect(button('Update Voice quiz')).toBeUndefined()
+  expect(button('Replace Voice quiz')).toBeDefined()
+  expect(host.textContent).toContain('You have My voice 1.1.0 with the same id, which did not come from the registry.')
 })
 
 it('says why a plug-in cannot be installed instead of offering it', async () => {

@@ -77,6 +77,7 @@ const info = (extendsPoints: ExtensionPoint[]): PluginInfo => ({
   waitingFor: [],
   waitingReason: null,
   neededBy: [],
+  fromRegistry: false,
   menuItems: [],
   themes: []
 })

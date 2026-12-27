@@ -222,6 +222,7 @@ const samplePlugin: PluginInfo = {
   waitingFor: [],
   waitingReason: null,
   neededBy: [],
+  fromRegistry: false,
   menuItems: [],
   themes: []
 }

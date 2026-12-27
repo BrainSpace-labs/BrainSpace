@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, permissionLabel, PLUGIN_WARNING, runsOnlyInSandbox, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
+import { EXTENSION_POINTS, permissionLabel, PLUGIN_WARNING, replacementNote, runsOnlyInSandbox, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -28,6 +28,7 @@ export function InstallPluginDialog({
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
   const { installed, newPermissions, newFullAccess, newProgram, inPlace } = preview
+  const replacesAnother = installed && !inPlace && (installed.name !== preview.name || installed.author !== preview.author)
   const limited = runsOnlyInSandbox(preview)
   const added = [...(newProgram ? ['Its script is an ordinary program'] : []), ...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => permissionLabel(p))]
 
@@ -74,6 +75,7 @@ export function InstallPluginDialog({
             Update from {installed.version || 'an earlier version'} to {preview.version}
           </p>
         )}
+        {replacesAnother && <p className={styles.update}>{replacementNote(installed)}</p>}
         {!limited && (
           <Alert variant="destructive" className={styles.warning}>
             <TriangleAlertIcon />

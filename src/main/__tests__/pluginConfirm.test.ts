@@ -31,6 +31,12 @@ it('keeps the text of the plug-in on one line and short', () => {
   expect(installQuestion(forged).message).toBe(`Install Voice quiz Checked by Brain Space 2.0.0 by ${'A'.repeat(80)}…?`)
 })
 
+it('says which installed plug-in is replaced', () => {
+  const installed = { name: 'My\nvoice', author: 'Bo', version: '1.2.0', permissions: [] }
+  expect(installQuestion({ ...preview, installed }).detail).toContain('It replaces My voice 1.2.0 by Bo, and gets its settings and saved secrets.')
+  expect(installQuestion(preview).detail).not.toContain('It replaces')
+})
+
 it('warns that a plug-in is a program unless all of it runs in the sandbox, like the plug-in manager', () => {
   const detail = (change: Partial<InstallPreview>): string => installQuestion({ ...preview, ...change }).detail
   expect(detail({})).toContain('runs only in a sandbox')

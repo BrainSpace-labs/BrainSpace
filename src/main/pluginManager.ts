@@ -630,7 +630,7 @@ export class PluginManager implements Hooks {
       clearTimeout(entry.timer)
       this.staged.delete(token)
       try {
-        return await this.put(entry.plugin)
+        return await this.put(entry.plugin, entry.preview.source)
       } catch (e) {
         return this.refused(reason(e))
       }
@@ -651,7 +651,7 @@ export class PluginManager implements Hooks {
   install(source: string | Uint8Array): Promise<InstallResult> {
     return this.exclusive(async () => {
       try {
-        return await this.put(this.unpack(source))
+        return await this.put(this.unpack(source), 'local')
       } catch (e) {
         return this.refused(reason(e))
       }
@@ -1182,7 +1182,7 @@ export class PluginManager implements Hooks {
       extends: manifest.extends,
       hasBackend: !!manifest.main,
       hasUi: !!manifest.ui,
-      installed: current ? { version: current.version, permissions: current.permissions } : null,
+      installed: installed && current ? { name: installed.name, author: installed.author, version: current.version, permissions: current.permissions } : null,
       newPermissions: manifest.permissions.filter((p) => !before.includes(p)),
       newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current)),
       newProgram: isProgram(accessOf(manifest)) && !(current && isProgram(current))
@@ -1211,7 +1211,7 @@ export class PluginManager implements Hooks {
     return `${manifest.name} needs BrainSpace ${manifest.minAppVersion} or newer, and this is ${this.appVersion}. Update BrainSpace to use it.`
   }
 
-  private async put(staged: StagedPlugin): Promise<InstallResult> {
+  private async put(staged: StagedPlugin, source: InstallSource): Promise<InstallResult> {
     this.refuseBlocked(staged)
     const { manifest } = staged
     const id = manifest.id
@@ -1221,7 +1221,7 @@ export class PluginManager implements Hooks {
       rmSync(staged.dir, { recursive: true, force: true })
       throw new Error(tooOld)
     }
-    const agreed = agreementTo(staged.dir, manifest)
+    const agreed: PluginAgreement = { ...agreementTo(staged.dir, manifest), fromRegistry: source === 'registry' }
     const target = join(this.o.pluginsDir, id)
     const result = (ok: boolean, previous: string | null, error?: string): InstallResult => ({
       id,
@@ -1317,6 +1317,7 @@ export class PluginManager implements Hooks {
       api: m?.api ?? 0,
       extends: m?.extends ?? [],
       permissions: m?.permissions ?? [],
+      fromRegistry: !entry.held && this.state.get(entry.id)?.agreed?.fromRegistry === true,
       enabled,
       status,
       check: blocked ?? entry.check,

@@ -537,6 +537,7 @@ export interface PluginInfo {
   icon: string | null
   extends: ExtensionPoint[]
   permissions: Permission[]
+  fromRegistry: boolean
   /** The user's switch. */
   enabled: boolean
   status: PluginStatus
@@ -722,6 +723,9 @@ export interface InstallResult {
 export const PLUGIN_WARNING =
   'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
 
+export const replacementNote = ({ name, version, author }: { name: string; version: string; author: string }): string =>
+  `It replaces ${name} ${version}${author ? ` by ${author}` : ''}, and gets its settings and saved secrets.`
+
 export type InstallSource = 'registry' | 'local'
 
 /** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */
@@ -740,7 +744,7 @@ export interface InstallPreview {
   hasBackend: boolean
   hasUi: boolean
   /** The installed version this would replace; null for a new plug-in. */
-  installed: { version: string; permissions: Permission[] } | null
+  installed: { name: string; author: string; version: string; permissions: Permission[] } | null
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
   newFullAccess: boolean

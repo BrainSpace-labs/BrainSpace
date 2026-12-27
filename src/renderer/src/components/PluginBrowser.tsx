@@ -76,7 +76,7 @@ export function PluginBrowser({ installed, notify, onStaged }: { installed: read
         <RegistryRow
           key={plugin.id}
           plugin={plugin}
-          installedVersion={installed.find(({ id }) => id === plugin.id)?.version ?? null}
+          installed={installed.find(({ id }) => id === plugin.id) ?? null}
           downloading={downloading === plugin.id}
           disabled={downloading !== null}
           onDownload={() => download(plugin.id)}
@@ -86,9 +86,12 @@ export function PluginBrowser({ installed, notify, onStaged }: { installed: read
   )
 }
 
-function RegistryRow({ plugin, installedVersion, downloading, disabled, onDownload }: { plugin: RegistryPlugin; installedVersion: string | null; downloading: boolean; disabled: boolean; onDownload: () => void }) {
-  const update = installedVersion !== null && isNewer(plugin.version, installedVersion)
-  const offered = installedVersion === null || update || !parseVersion(installedVersion)
+function RegistryRow({ plugin, installed, downloading, disabled, onDownload }: { plugin: RegistryPlugin; installed: PluginInfo | null; downloading: boolean; disabled: boolean; onDownload: () => void }) {
+  const newer = installed !== null && isNewer(plugin.version, installed.version)
+  const offered = installed === null || newer || !parseVersion(installed.version)
+  const replaces = installed !== null && !installed.fromRegistry
+  const update = newer && !replaces
+  const action = replaces ? 'Replace' : update ? 'Update' : 'Install'
   return (
     <section className={`panel ${styles.plugin}`} aria-label={plugin.name}>
       <div className={styles.head}>
@@ -105,15 +108,16 @@ function RegistryRow({ plugin, installedVersion, downloading, disabled, onDownlo
           {plugin.deprecated && <Badge variant="outline">No longer maintained</Badge>}
           {!offered && <Badge variant="secondary">Installed</Badge>}
           {offered && !plugin.unavailable && (
-            <Button size="sm" variant={update ? 'default' : 'outline'} disabled={disabled} aria-label={`${update ? 'Update' : 'Install'} ${plugin.name}`} onClick={onDownload}>
+            <Button size="sm" variant={update ? 'default' : 'outline'} disabled={disabled} aria-label={`${action} ${plugin.name}`} onClick={onDownload}>
               {downloading ? <Spinner /> : <DownloadIcon />}
-              {downloading ? 'Downloading…' : update ? 'Update' : 'Install'}
+              {downloading ? 'Downloading…' : action}
             </Button>
           )}
         </div>
       </div>
       {plugin.description && <p className={styles.description}>{plugin.description}</p>}
-      {update && <p className="muted small">Version {installedVersion} is installed.</p>}
+      {update && <p className="muted small">Version {installed.version} is installed.</p>}
+      {offered && replaces && <p className="muted small">You have {installed.name} {installed.version} with the same id, which did not come from the registry. This replaces it.</p>}
       {offered && plugin.unavailable && <p className={styles.unavailable}>{plugin.unavailable}</p>}
       {plugin.permissions.length > 0 && (
         <ul className={`muted small ${styles.permissions}`} aria-label="What it says it does">

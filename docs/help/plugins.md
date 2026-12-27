@@ -19,7 +19,8 @@ Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in ma
 A plug-in with settings of its own gets its own page in the list below **Plug-ins**, while it is on.
 
 - **Browse** lists the plug-ins of the BrainSpace plug-in registry. Search by name, author, description or tag, then click
-  **Install**, or **Update** when a newer version than yours is listed. BrainSpace loads the list from GitHub when you
+  **Install**, or **Update** when a newer version than yours is listed. If you have a plug-in with the same id that did
+  not come from the registry, the button says **Replace**: it may be another plug-in, and it gets the settings of yours. BrainSpace loads the list from GitHub when you
   open **Browse**, and downloads a plug-in only when you click. If the newest version needs a newer
   BrainSpace, **Browse** offers the newest older version that fits, or says why none does.
 - **Installed** lists the plug-ins you have. There, **Install from file…** takes a `.bsplugin` file.

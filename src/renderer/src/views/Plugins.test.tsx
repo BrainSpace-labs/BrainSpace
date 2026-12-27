@@ -55,6 +55,7 @@ const failed: PluginInfo = {
   waitingFor: [],
   waitingReason: null,
   neededBy: [],
+  fromRegistry: false,
   menuItems: [],
   themes: []
 }
@@ -72,7 +73,7 @@ const preview: InstallPreview = {
   extends: ['page'],
   hasBackend: true,
   hasUi: true,
-  installed: { version: '1.2.0', permissions: ['cards'] },
+  installed: { name: 'Voice quiz', author: 'Ada', version: '1.2.0', permissions: ['cards'] },
   newPermissions: ['network'],
   newFullAccess: false,
   newProgram: false
@@ -437,6 +438,7 @@ describe('the plug-in manager', () => {
     })
 
     it('installs from the registry through the same confirmation, which names the source', async () => {
+      api.plugins.mockResolvedValue([{ ...failed, fromRegistry: true }])
       api.pluginRegistry = vi.fn(() => Promise.resolve([{ id: 'voice', name: 'Voice quiz', version: '1.3.0', author: 'Ada', description: '', tags: [], extends: [], permissions: [], repository: 'https://github.com/someone/voice', size: 1, deprecated: false, unavailable: null }]))
       api.pluginStageFromRegistry = vi.fn(() => Promise.resolve({ ...preview, source: 'registry' }))
       await show()
@@ -452,7 +454,7 @@ describe('the plug-in manager', () => {
     })
 
     it('tells the enforced permissions of an api 2 plug-in from what it only says', async () => {
-      api.pluginStage.mockResolvedValue({ ...preview, api: 2, permissions: ['cards.read', 'network'], installed: { version: '1.2.0', permissions: ['cards'] }, newPermissions: ['network'] })
+      api.pluginStage.mockResolvedValue({ ...preview, api: 2, permissions: ['cards.read', 'network'], installed: { name: 'Voice quiz', author: 'Ada', version: '1.2.0', permissions: ['cards'] }, newPermissions: ['network'] })
       await choose()
       const text = dialog().textContent ?? ''
       expect(text).toContain('May do in BrainSpace')
@@ -492,6 +494,16 @@ describe('the plug-in manager', () => {
       expect(await warnsFor({ ...sandboxed, hasUi: true })).toBe(true)
       expect(await warnsFor({ ...sandboxed, permissions: ['cards.read', 'network'] })).toBe(true)
       expect(await warnsFor({ ...sandboxed, api: 1, permissions: [] })).toBe(true)
+    })
+
+    it('says so when the installed plug-in with this id has another name or author', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      await choose()
+      expect(dialog().textContent).not.toContain('It replaces')
+      await act(() => Promise.resolve(inDialog('Cancel').click()))
+      api.pluginStage.mockResolvedValue({ ...preview, installed: { ...preview.installed, author: 'Bo' } })
+      await choose()
+      expect(dialog().textContent).toContain('It replaces Voice quiz 1.2.0 by Bo, and gets its settings and saved secrets.')
     })
 
     it('says that an update gains full access', async () => {
