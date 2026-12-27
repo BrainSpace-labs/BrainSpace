@@ -1,10 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CALENDAR_SETTING, readCalendarEvents } from '../../shared/calendar'
 import type { PluginInfo, PluginQuestion } from '../../shared/plugins'
+import { readSpaces, type SpaceModule } from '../../shared/spaces'
 import { Store } from '../db'
 import { InternalMcp, McpController } from '../mcp'
 import type { DataAccess } from '../mcpData'
@@ -186,8 +188,159 @@ describe('a plug-in that wants to delete something', () => {
   })
 })
 
+describe('when something changes while the question is open', () => {
+  const allowAfter = async (name: string, args: Record<string, unknown>, change: () => void): Promise<string> => {
+    const running = call(name, args).then(() => 'done', (error: Error) => error.message)
+    await expect.poll(() => questions.current()).not.toBeNull()
+    change()
+    questions.answer(questions.current()!.id, true)
+    return running
+  }
+  const editCard = (id: number, fields: { front?: string; back?: string; tags?: string }): void => {
+    const { deckId, front, back, tags } = service.getCard(id)
+    service.updateCard(id, { deckId, front, back, tags, ...fields })
+  }
+  const editModules = (change: (module: SpaceModule) => SpaceModule): void => {
+    const spaces = readSpaces(service.settings().spaces)
+    const groups = spaces.Bio.groups.map((group) => ({ ...group, modules: group.modules.map(change) }))
+    service.setSetting('spaces', { ...spaces, Bio: { ...spaces.Bio, groups } })
+  }
+  const addModule = async (module: Record<string, unknown>): Promise<{ id: string; group: string }> => {
+    notes.createFolder('', 'Bio')
+    await call('create_space', { path: 'Bio', empty: true })
+    const made = await call('add_space_module', { path: 'Bio', module })
+    return { id: made.module_id as string, group: (made.groups as { id: string }[])[0].id }
+  }
+  const CHANGED = expect.stringContaining('changed while') as string
+
+  it('keeps the new back of a card, and tells neither the window nor the plug-in what it was', async () => {
+    const [card] = cardsOf(addDeck('Biology'))
+    const answer = await allowAfter('update_card', { id: card, back: 'Other' }, () => editCard(card, { back: 'Newer' }))
+    expect(answer).toEqual(CHANGED)
+    expect(service.getCard(card).back).toBe('Newer')
+    expect(Object.keys(asked()[0]).sort()).toEqual(['action', 'id', 'text', 'title'])
+    expect(answer).not.toContain('Newer')
+  })
+
+  it('keeps the new text of a note of the same length', async () => {
+    const note = notes.createNote('', 'Intro')
+    notes.write(note, 'AAAA')
+    expect(await allowAfter('write_note', { path: 'Intro', text: 'Other' }, () => notes.write(note, 'BBBB'))).toEqual(CHANGED)
+    expect(notes.read(note)).toBe('BBBB')
+  })
+
+  it('keeps all cards of update_cards when one of them changed', async () => {
+    const [a, b] = cardsOf(addDeck('Biology'))
+    const cards = [{ id: a, back: 'Other' }, { id: b, back: 'Other' }]
+    expect(await allowAfter('update_cards', { cards }, () => editCard(b, { back: 'Newer' }))).toEqual(CHANGED)
+    expect([a, b].map((id) => service.getCard(id).back)).toEqual(['Answer', 'Newer'])
+  })
+
+  it('keeps the new description of a deck', async () => {
+    const deck = addDeck('Biology')
+    const describeDeck = (description: string): void => service.setDeckLook(deck, { icon: null, cover: null, description })
+    describeDeck('Mine')
+    expect(await allowAfter('update_deck', { deck_id: deck, description: 'Other' }, () => describeDeck('Newer'))).toEqual(CHANGED)
+    expect(service.decks().find((d) => d.id === deck)!.description).toBe('Newer')
+  })
+
+  it.each([
+    [{ kind: 'text', html: '' }, { html: '<p>Mine</p>' }, { html: '<p>Other</p>' }, { html: '<p>Newer</p>' }],
+    [{ kind: 'todo' }, { items: [{ id: 'a', text: 'Mine', done: false }] }, { items: [{ text: 'Other' }] }, { items: [{ id: 'a', text: 'Newer', done: false }] }],
+    [{ kind: 'link', url: 'https://any.example/' }, { url: 'https://mine.example/' }, { url: 'https://other.example/' }, { url: 'https://newer.example/' }],
+    [{ kind: 'image' }, { image: 'mine.png' }, { image: null }, { image: 'newer.png' }]
+  ])('keeps the new content of a widget: %o', async (module, mine, given, newer) => {
+    const { id, group } = await addModule(module)
+    const restore = (): void => editModules((m) => Object.assign(m, mine))
+    const change = (): void => editModules((m) => Object.assign(m, newer))
+    restore()
+    expect(await allowAfter('update_space_module', { path: 'Bio', module_id: id, ...given }, change)).toEqual(CHANGED)
+    restore()
+    expect(await allowAfter('remove_space_module', { path: 'Bio', module_id: id }, change)).toEqual(CHANGED)
+    restore()
+    expect(await allowAfter('delete_space_group', { path: 'Bio', group_id: group }, change)).toEqual(CHANGED)
+    restore()
+    expect(await allowAfter('delete_space', { path: 'Bio' }, change)).toEqual(CHANGED)
+    expect(readSpaces(service.settings().spaces).Bio.groups[0].modules).toEqual([expect.objectContaining(newer)])
+  })
+
+  it('does not delete a deck, cards, a note, a folder or an event that got other content', async () => {
+    const deck = addDeck('Biology')
+    const [card] = cardsOf(deck)
+    const note = notes.createNote('Bio', 'Intro')
+    const event = await call('add_calendar_event', { kind: 'exam', title: 'Final', date: '2027-01-20', room: 'A1' })
+    const moveRoom = (): void => {
+      const events = readCalendarEvents(service.settings()[CALENDAR_SETTING])
+      service.setSetting(CALENDAR_SETTING, events.map((e) => ({ ...e, room: 'B2' })))
+    }
+    expect(await allowAfter('delete_deck', { deck_id: deck }, () => editCard(card, { back: 'Newer' }))).toEqual(CHANGED)
+    expect(await allowAfter('delete_cards', { ids: [card] }, () => editCard(card, { back: 'Newest' }))).toEqual(CHANGED)
+    expect(await allowAfter('delete_item', { path: note }, () => notes.write(note, 'Newer'))).toEqual(CHANGED)
+    expect(await allowAfter('delete_item', { path: 'Bio' }, () => notes.write(note, 'Newest text'))).toEqual(CHANGED)
+    expect(await allowAfter('delete_calendar_event', { id: event.id }, moveRoom)).toEqual(CHANGED)
+    expect(trashed).toEqual([])
+  })
+
+  it('does not delete the exam of a countdown that got another room', async () => {
+    const { id } = await addModule({ kind: 'exam', title: 'Final', date: '2099-01-20' })
+    const events = (): ReturnType<typeof readCalendarEvents> => readCalendarEvents(service.settings()[CALENDAR_SETTING])
+    const moveRoom = (): void => service.setSetting(CALENDAR_SETTING, events().map((e) => ({ ...e, room: 'B2' })))
+    expect(await allowAfter('update_space_module', { path: 'Bio', module_id: id, date: null }, moveRoom)).toEqual(CHANGED)
+    expect(events()).toHaveLength(1)
+  })
+
+  it('does not reset progress or take back a change that is no longer the same', async () => {
+    const deck = addDeck('Biology')
+    const [card] = cardsOf(deck)
+    const { undo_token: token } = await call('update_cards', { cards: [{ id: card, tags: 'cell' }] })
+    expect(await allowAfter('undo_change', { token }, () => editCard(card, { back: 'Newer' }))).toEqual(CHANGED)
+    const event = await call('add_calendar_event', { kind: 'exam', title: 'Final', date: '2027-01-20' })
+    expect(await allowAfter('undo_calendar_change', { undo_token: event.undo_token }, () => service.setSetting(CALENDAR_SETTING, []))).toEqual(CHANGED)
+    expect(await allowAfter('forget_cards', { card_ids: [card] }, () => service.answer(card, 3))).toEqual(CHANGED)
+    expect(await allowAfter('forget_decks', { deck_ids: [deck] }, () => service.answer(card, 3))).toEqual(CHANGED)
+    expect(service.getCard(card).reps).toBe(2)
+  })
+
+  it('still runs when only something else changed', async () => {
+    const deck = addDeck('Biology')
+    const [card] = cardsOf(deck)
+    const { id } = await addModule({ kind: 'text', html: '<p>Mine</p>' })
+    expect(await allowAfter('update_card', { id: card, back: 'Other' }, () => {
+      editCard(card, { tags: 'cell' })
+      service.answer(card, 3)
+    })).toBe('done')
+    expect(await allowAfter('forget_cards', { card_ids: [card] }, () => editCard(card, { back: 'Newer' }))).toBe('done')
+    expect(await allowAfter('delete_cards', { ids: [card] }, () => void service.answer(card, 3))).toBe('done')
+    expect(await allowAfter('remove_space_module', { path: 'Bio', module_id: id }, () => editModules((m) => ({ ...m, w: 1, collapsed: true })))).toBe('done')
+  })
+})
+
 describe('what is asked', () => {
   beforeEach(() => answerWith(false))
+
+  it('asks about the note that write_note writes to, also next to a folder or file of its name', async () => {
+    const intro = notes.createNote('', 'Intro')
+    notes.write(intro, 'Mine')
+    notes.createFolder('', 'Intro')
+    const week = notes.createNote('', 'Week')
+    notes.write(week, 'Mine')
+    writeFileSync(notes.absolute('Week'), '')
+    await expect(call('write_note', { path: 'Intro', text: 'Other' })).rejects.toThrow(NOT_ALLOWED)
+    await expect(call('write_note', { path: 'Week', text: 'Other' })).rejects.toThrow(NOT_ALLOWED)
+    expect(asked().map((q) => q.text)).toEqual([
+      'This replaces the text of the note “Intro.md” (4 characters). BrainSpace does not keep the old text.',
+      'This replaces the text of the note “Week.md” (4 characters). BrainSpace does not keep the old text.'
+    ])
+    expect(notes.read(week)).toBe('Mine')
+  })
+
+  it('counts the other files of a folder too', async () => {
+    mkdirSync(notes.absolute('Slides/Old'), { recursive: true })
+    writeFileSync(notes.absolute('Slides/one.pdf'), 'x')
+    writeFileSync(notes.absolute('Slides/Old/two.pdf'), 'x')
+    await expect(call('delete_item', { path: 'Slides' })).rejects.toThrow(NOT_ALLOWED)
+    expect(asked()[0].text).toBe('This moves the folder “Slides” with everything in it (0 notes and 2 other files) to the Trash.')
+  })
 
   it('does not ask for reads, additions, changes that lose nothing and tools of plug-ins', async () => {
     const deck = addDeck('Biology')

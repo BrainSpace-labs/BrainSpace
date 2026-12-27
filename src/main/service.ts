@@ -713,6 +713,13 @@ export class Service {
     return snapshot && 'settings' in snapshot ? Object.keys(snapshot.settings) : null
   }
 
+  replacedByUndo(token: number): unknown {
+    const snapshot = this.undoStack.get(token)
+    if (snapshot && 'cards' in snapshot) return this.store.snapshot(snapshot.cards.cards.map((card) => card.id)).cards
+    const settings = this.settings()
+    return this.rememberedSettings(token)?.map((key) => settings[key])
+  }
+
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
   undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)

@@ -186,7 +186,8 @@ function askFirst(server: McpServer, questions: ReturnType<typeof mcpQuestions>,
       const question = questions[name](args as never)
       if (question) {
         if (!(await confirm(question, (extra as { signal: AbortSignal }).signal))) throw new Error(NOT_ALLOWED)
-        if (questions[name](args as never)?.text !== question.text) throw new Error(CHANGED_MEANWHILE)
+        const now = questions[name](args as never)
+        if (now?.text !== question.text || now.current !== question.current) throw new Error(CHANGED_MEANWHILE)
       }
       return callback(args, extra)
     })

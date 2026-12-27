@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import type { CardRecord, DeckInfo } from '../shared/api'
 import { CALENDAR_SETTING, readCalendarEvents, repeats, toLocalDate } from '../shared/calendar'
@@ -6,8 +7,8 @@ import { normalizeVariant, parseVariants, plainText } from '../shared/cardTypes'
 import { shownExam } from '../shared/exam'
 import { webAddress } from '../shared/links'
 import { allNotes, isWithin } from '../shared/notes'
-import type { Space, SpaceModule } from '../shared/spaces'
-import { decksInScope, existingItem, spaceIn, type NotesAccess } from './mcpSpaces'
+import { readSpaces, type Space, type SpaceGroup, type SpaceModule } from '../shared/spaces'
+import { decksInScope, existingItem, noteAt, spaceIn, type NotesAccess } from './mcpSpaces'
 import { quoted } from './pluginQuestions'
 import type { Service } from './service'
 
@@ -15,6 +16,7 @@ export interface ToolQuestion {
   wants: string
   text: string
   action: string
+  current: string
 }
 
 type Ask = (args: never) => ToolQuestion | null
@@ -34,6 +36,8 @@ interface ModuleFields {
 }
 
 const NAMES_SHOWN = 3
+
+const hashOf = (content: unknown): string => createHash('sha256').update(JSON.stringify([content])).digest('hex')
 
 const counted = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -64,14 +68,17 @@ function losesVariants(card: CardRecord, given: unknown): boolean {
   }
 }
 
-function replacedParts(card: CardRecord, { front, back, variants }: CardFields): string[] {
+function replacedParts(card: CardRecord, { front, back, variants }: CardFields): Record<string, unknown> {
   const differs = (now: string, given: unknown): boolean => typeof given === 'string' && now !== '' && toEditorHtml(given) !== now
-  return [
-    ...(differs(card.front, front) ? ['front'] : []),
-    ...(differs(card.back, back) ? ['back'] : []),
-    ...(losesVariants(card, variants) ? ['card types'] : [])
-  ]
+  return {
+    ...(differs(card.front, front) && { front: card.front }),
+    ...(differs(card.back, back) && { back: card.back }),
+    ...(losesVariants(card, variants) && { 'card types': card.variants })
+  }
 }
+
+const writtenOn = (cards: CardRecord[]): unknown => cards.map(({ id, front, back, tags, variants }) => ({ id, front, back, tags, variants }))
+const progressOf = (cards: CardRecord[]): unknown => cards.map(({ id, kind, due, reps, lapses }) => ({ id, kind, due, reps, lapses }))
 
 const MODULE_NAMES: Partial<Record<SpaceModule['kind'], string>> = { text: 'text', todo: 'to-do list', link: 'link', image: 'image', exam: 'exam countdown' }
 
@@ -81,6 +88,16 @@ function holdsContent(module: SpaceModule): boolean {
   if (module.kind === 'image') return module.image !== null
   return module.kind === 'link'
 }
+
+function replaceableContent(module: SpaceModule): unknown {
+  if (module.kind === 'text') return module.html
+  if (module.kind === 'todo') return module.items
+  if (module.kind === 'image') return module.image
+  return module.kind === 'link' ? module.url : null
+}
+
+const withoutLayout = ({ w: _w, collapsed: _collapsed, ...content }: SpaceModule): unknown => content
+const contentOfGroups = (groups: SpaceGroup[]): unknown => groups.map(({ title, modules }) => ({ title, modules: modules.map(withoutLayout) }))
 
 function losesContent(module: SpaceModule, given: ModuleFields): boolean {
   if (!holdsContent(module)) return false
@@ -103,41 +120,50 @@ function cardQuestions(service: Service): Record<string, Ask> {
       : {
           wants: 'reset your progress',
           text: `This makes ${cardsNamed(cards)} new again, as if you had never studied ${cards.length === 1 ? 'it' : 'them'}.`,
-          action: 'Reset'
+          action: 'Reset',
+          current: hashOf(progressOf(cards))
         }
   const forgettingDecks = (decks: DeckInfo[]): ToolQuestion | null => forgetting(cardsWith(decks.flatMap((deck) => service.cardsForExport(deck.id).map((card) => card.id))))
-  const takingBack = (): ToolQuestion => ({
+  const takingBack = ({ token, undo_token }: { token?: number; undo_token?: number }): ToolQuestion => ({
     wants: 'take back an earlier change',
     text: 'This takes back an earlier change. What was changed there since then can be lost.',
-    action: 'Take back'
+    action: 'Take back',
+    current: hashOf(service.replacedByUndo((token ?? undo_token)!))
   })
 
   return {
     delete_deck: ({ deck_id }: { deck_id: number }) => {
       const deck = service.decks().find((d) => d.id === deck_id)
-      return deck ? { wants: 'delete a deck', text: `This deletes ${decksNamed([deck.path])} with its ${counted(deck.total, 'card')}.`, action: 'Delete' } : null
+      if (!deck) return null
+      const current = hashOf([deck.description, writtenOn(service.cardsForExport(deck_id))])
+      return { wants: 'delete a deck', text: `This deletes ${decksNamed([deck.path])} with its ${counted(deck.total, 'card')}.`, action: 'Delete', current }
     },
     update_deck: ({ deck_id, description }: { deck_id: number; description?: string }) => {
       const deck = service.decks().find((d) => d.id === deck_id)
       if (!deck?.description || description === undefined || description === deck.description) return null
-      return { wants: 'replace the description of a deck', text: `This replaces the description of ${decksNamed([deck.path])}. BrainSpace does not keep the old one.`, action: 'Replace' }
+      return { wants: 'replace the description of a deck', text: `This replaces the description of ${decksNamed([deck.path])}. BrainSpace does not keep the old one.`, action: 'Replace', current: hashOf(deck.description) }
     },
     delete_cards: ({ ids }: { ids: number[] }) => {
       const cards = cardsWith(ids)
-      return cards.length === 0 ? null : { wants: cards.length === 1 ? 'delete a card' : 'delete cards', text: `This deletes ${cardsNamed(cards)}.`, action: 'Delete' }
+      return cards.length === 0 ? null : { wants: cards.length === 1 ? 'delete a card' : 'delete cards', text: `This deletes ${cardsNamed(cards)}.`, action: 'Delete', current: hashOf(writtenOn(cards)) }
     },
     update_card: ({ id, ...given }: CardFields & { id: number }) => {
       const card = service.getCard(id)
-      const parts = replacedParts(card, given)
+      const replaced = replacedParts(card, given)
+      const parts = Object.keys(replaced)
       if (parts.length === 0) return null
-      return { wants: 'change a card', text: `This replaces the ${joined(parts)} of ${cardsNamed([card])}. BrainSpace does not keep what was there.`, action: 'Replace' }
+      return { wants: 'change a card', text: `This replaces the ${joined(parts)} of ${cardsNamed([card])}. BrainSpace does not keep what was there.`, action: 'Replace', current: hashOf(replaced) }
     },
     update_cards: ({ cards: entries }: { cards: unknown[] }) => {
       const given = entries.filter((entry): entry is CardFields & { id: number } => typeof (entry as { id?: unknown } | null)?.id === 'number')
       const cards = new Map(cardsWith(given.map((entry) => entry.id)).map((card) => [card.id, card]))
-      const replaced = new Set(given.filter((entry) => cards.has(entry.id) && replacedParts(cards.get(entry.id)!, entry).length > 0).map((entry) => entry.id))
-      if (replaced.size === 0) return null
-      return { wants: 'change cards', text: `This replaces what is written on ${cardsNamed([...replaced].map((id) => cards.get(id)!))}.`, action: 'Replace' }
+      const replaced = given.flatMap((entry) => {
+        const parts = cards.has(entry.id) ? replacedParts(cards.get(entry.id)!, entry) : {}
+        return Object.keys(parts).length > 0 ? [{ id: entry.id, parts }] : []
+      })
+      if (replaced.length === 0) return null
+      const ids = new Set(replaced.map(({ id }) => id))
+      return { wants: 'change cards', text: `This replaces what is written on ${cardsNamed([...ids].map((id) => cards.get(id)!))}.`, action: 'Replace', current: hashOf(replaced) }
     },
     forget_cards: ({ card_ids }: { card_ids: number[] }) => forgetting(cardsWith(card_ids)),
     forget_decks: ({ deck_ids }: { deck_ids: number[] }) => forgettingDecks(service.decks().filter((deck) => deck_ids.includes(deck.id))),
@@ -146,7 +172,7 @@ function cardQuestions(service: Service): Record<string, Ask> {
       if (!event) return null
       const weekly = repeats(event)
       const which = weekly && only_date ? `the day ${quoted(only_date)} of the weekly event ${quoted(event.title)}` : weekly ? `every week of ${quoted(event.title)}` : `${quoted(event.title)} on ${event.date}`
-      return { wants: 'delete a calendar event', text: `This deletes ${which} from the calendar.`, action: 'Delete' }
+      return { wants: 'delete a calendar event', text: `This deletes ${which} from the calendar.`, action: 'Delete', current: hashOf(event) }
     },
     undo_change: takingBack,
     undo_calendar_change: takingBack
@@ -157,21 +183,34 @@ function spaceQuestions(service: Service, access: NotesAccess, undo: Ask, forget
   return {
     write_note: ({ path, text }: { path: string; text: string }) => {
       const notes = access.notes()
-      const note = existingItem(notes, path)
+      const note = noteAt(notes, path)
       const now = notes.read(note)
       if (now.trim() === '' || text.includes(now)) return null
-      return { wants: 'replace the text of a note', text: `This replaces the text of the note ${quoted(note)} (${counted(now.length, 'character')}). BrainSpace does not keep the old text.`, action: 'Replace' }
+      return { wants: 'replace the text of a note', text: `This replaces the text of the note ${quoted(note)} (${counted(now.length, 'character')}). BrainSpace does not keep the old text.`, action: 'Replace', current: hashOf(now) }
     },
     delete_item: ({ path }: { path: string }) => {
       const notes = access.notes()
       const item = existingItem(notes, path)
-      if (!statSync(notes.absolute(item)).isDirectory()) return { wants: 'delete a file', text: `This moves ${quoted(item)} to the Trash.`, action: 'Delete' }
-      const inside = allNotes(notes.tree()).filter((note) => isWithin(note.path, item)).length
-      return { wants: 'delete a folder', text: `This moves the folder ${quoted(item)} with everything in it (${counted(inside, 'note')}) to the Trash.`, action: 'Delete' }
+      const versionOf = (file: string): unknown => {
+        const { size, mtimeMs } = statSync(notes.absolute(file))
+        return [file, size, mtimeMs]
+      }
+      if (!statSync(notes.absolute(item)).isDirectory()) return { wants: 'delete a file', text: `This moves ${quoted(item)} to the Trash.`, action: 'Delete', current: hashOf(versionOf(item)) }
+      const inside = allNotes(notes.tree()).filter((note) => isWithin(note.path, item))
+      const files = notes.files(item)
+      const contents = files.length === 0 ? counted(inside.length, 'note') : `${counted(inside.length, 'note')} and ${counted(files.length, 'other file')}`
+      const pages = Object.entries(readSpaces(service.settings().spaces)).filter(([path]) => isWithin(path, item))
+      return {
+        wants: 'delete a folder',
+        text: `This moves the folder ${quoted(item)} with everything in it (${contents}) to the Trash.`,
+        action: 'Delete',
+        current: hashOf([[...inside, ...files].map(({ path }) => versionOf(path)), pages.map(([path, { groups }]) => [path, contentOfGroups(groups)])])
+      }
     },
     delete_space: ({ path }: { path: string }) => {
-      const widgets = spaceIn(service, path).groups.flatMap((group) => group.modules).length
-      return { wants: 'delete the page of a space', text: `This deletes the page of the space ${quoted(path)} with its ${counted(widgets, 'widget')}. The folder and what is in it stay.`, action: 'Delete' }
+      const { groups } = spaceIn(service, path)
+      const widgets = groups.flatMap((group) => group.modules).length
+      return { wants: 'delete the page of a space', text: `This deletes the page of the space ${quoted(path)} with its ${counted(widgets, 'widget')}. The folder and what is in it stay.`, action: 'Delete', current: hashOf(contentOfGroups(groups)) }
     },
     delete_space_group: ({ path, group_id }: { path: string; group_id: string }) => {
       const group = spaceIn(service, path).groups.find((g) => g.id === group_id)
@@ -179,23 +218,24 @@ function spaceQuestions(service: Service, access: NotesAccess, undo: Ask, forget
       return {
         wants: 'remove a group from a space',
         text: `This removes the group ${quoted(group.title)} with its ${counted(group.modules.length, 'widget')} from the space ${quoted(path)}. Decks, notes and files it shows stay.`,
-        action: 'Remove'
+        action: 'Remove',
+        current: hashOf(contentOfGroups([group]))
       }
     },
     remove_space_module: ({ path, module_id }: { path: string; module_id: string }) => {
       const module = moduleOf(spaceIn(service, path), module_id)
       if (!module || !holdsContent(module)) return null
-      return { wants: 'remove a widget from a space', text: `This removes the ${MODULE_NAMES[module.kind]} widget with what is in it from the space ${quoted(path)}.`, action: 'Remove' }
+      return { wants: 'remove a widget from a space', text: `This removes the ${MODULE_NAMES[module.kind]} widget with what is in it from the space ${quoted(path)}.`, action: 'Remove', current: hashOf(withoutLayout(module)) }
     },
     update_space_module: ({ path, module_id, ...given }: ModuleFields & { path: string; module_id: string }) => {
       const module = moduleOf(spaceIn(service, path), module_id)
       if (!module) return null
       if (module.kind === 'exam' && given.date === null) {
         const exam = shownExam(module, path, readCalendarEvents(service.settings()[CALENDAR_SETTING]), toLocalDate(new Date()))
-        return exam?.inCalendar ? { wants: 'delete an exam', text: `This deletes the exam ${quoted(exam.event.title)} on ${exam.event.date} from the calendar.`, action: 'Delete' } : null
+        return exam?.inCalendar ? { wants: 'delete an exam', text: `This deletes the exam ${quoted(exam.event.title)} on ${exam.event.date} from the calendar.`, action: 'Delete', current: hashOf(exam.event) } : null
       }
       if (!losesContent(module, given)) return null
-      return { wants: 'change a widget of a space', text: `This replaces what is in the ${MODULE_NAMES[module.kind]} widget of the space ${quoted(path)}.`, action: 'Replace' }
+      return { wants: 'change a widget of a space', text: `This replaces what is in the ${MODULE_NAMES[module.kind]} widget of the space ${quoted(path)}.`, action: 'Replace', current: hashOf(replaceableContent(module)) }
     },
     forget_in_space: ({ path, group_id }: { path: string; group_id?: string }) => forgetDecks(decksInScope(service, access.notes(), path, group_id).map((deck) => deck.id)),
     undo_space_change: undo

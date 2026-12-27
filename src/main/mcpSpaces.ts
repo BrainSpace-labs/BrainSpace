@@ -125,6 +125,13 @@ export function existingItem(notes: Notes, path: string): string {
   throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
 }
 
+export function noteAt(notes: Notes, path: string): string {
+  const note = path.toLowerCase().endsWith(NOTE_EXTENSION) ? path : `${path}${NOTE_EXTENSION}`
+  if (existsSync(notes.absolute(note)) && statSync(notes.absolute(note)).isFile()) return note
+  if (existsSync(notes.absolute(path))) throw new Error(`"${path}" is not a note`)
+  throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
+}
+
 const treeOf = (service: Service, notes: Notes) => contentTree(service.decks(), notes.treeWithoutImageFolders(service.foldersInUse()))
 
 export function decksInScope(service: Service, notes: Notes, path: string, groupId?: string): DeckInfo[] {
@@ -167,13 +174,6 @@ export function registerSpaceTools(
   const onDisk = (path: string): boolean => existsSync(access.notes().absolute(path))
   /** A note, file or folder that exists, also when a note's path is given without ".md". */
   const existing = (path: string): string => existingItem(access.notes(), path)
-
-  const noteAt = (path: string): string => {
-    const note = path.toLowerCase().endsWith(NOTE_EXTENSION) ? path : `${path}${NOTE_EXTENSION}`
-    if (onDisk(note) && statSync(access.notes().absolute(note)).isFile()) return note
-    if (onDisk(path)) throw new Error(`"${path}" is not a note`)
-    throw new Error(`There is no note, file or folder "${path}"; list_notes shows them`)
-  }
 
   const calendar = (): CalendarEvent[] => readCalendarEvents(service.settings()[CALENDAR_SETTING])
   const examOf = (path: string, m: ExamModule) => shownExam(m, path, calendar(), toLocalDate(new Date()))
@@ -655,7 +655,7 @@ export function registerSpaceTools(
   )
 
   server.registerTool('read_note', { description: "A note's text (Markdown).", inputSchema: { path: notePath }, annotations: read.annotations }, ({ path: given }) => {
-    const p = noteAt(given)
+    const p = noteAt(access.notes(), given)
     return text({ path: p, text: access.notes().read(p) })
   }
   )
@@ -664,7 +664,7 @@ export function registerSpaceTools(
     'write_note',
     { description: "Replace a note's text (Markdown). Read it first with read_note to keep what is there.", inputSchema: { path: notePath, text: z.string() }, annotations: { destructiveHint: true, idempotentHint: true } },
     ({ path: given, text: body }) => {
-      const p = noteAt(given)
+      const p = noteAt(access.notes(), given)
       access.notes().write(p, body)
       changed({ summary: `Changed the note "${p}"` })
       return text({ path: p, written: true })
