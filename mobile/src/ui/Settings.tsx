@@ -1,8 +1,11 @@
-import { CloudCog, FileDown, Info } from 'lucide-react'
+import { CloudCog, FileDown, Info, PenLine } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
 import type { VersionInfo } from '../../../src/shared/api'
+import { CARD_TYPE_SETTING, VARIANT_TYPES, readCardTypeSettings } from '../../../src/shared/cardTypes'
 import type { SyncStatus } from '../../../src/shared/sync'
 import { SyncSettings } from '../../../src/renderer/src/components/SyncSettings'
+import { Switch } from '../../../src/renderer/src/components/shadcn/switch'
+import { useSetting } from '../../../src/renderer/src/settings'
 import { errorMessage, type Notify } from '../../../src/renderer/src/util'
 import styles from './css/Settings.module.css'
 import { Group, Page, Pushed, Row } from './parts'
@@ -32,6 +35,9 @@ export function Settings({
   const [syncOpen, setSyncOpen] = useState(false)
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [version, setVersion] = useState<VersionInfo | null>(null)
+  const [cardTypes, setCardTypes] = useSetting(CARD_TYPE_SETTING, readCardTypeSettings)
+  const askHandwriting = (on: boolean): void =>
+    setCardTypes((now) => ({ ...now, enabled: VARIANT_TYPES.filter((type) => (type === 'handwriting' ? on : now.enabled.includes(type))) }))
 
   useEffect(() => {
     const failed = (e: unknown): void => notify(errorMessage(e), 'error')
@@ -52,6 +58,13 @@ export function Settings({
       <Group heading="Your cards" note="Sync keeps the decks on this phone and on your computer the same.">
         <Row icon={<CloudCog size={18} />} label="Sync" end={syncDetail(status)} onClick={() => setSyncOpen(true)} />
         <Row icon={<FileDown size={18} />} label="Import a deck" detail="BrainSpace or Anki (.apkg)" end={opening ? 'Opening…' : undefined} onClick={onImport} />
+      </Group>
+      <Group heading="Studying" note="New cards with handwriting start with 23 repetitions, from tracing to writing from memory. Off, they are asked as plain cards. This is set for this phone only.">
+        <Row
+          icon={<PenLine size={18} />}
+          label="Handwriting"
+          end={<Switch aria-label="Handwriting" checked={cardTypes.enabled.includes('handwriting')} onCheckedChange={askHandwriting} />}
+        />
       </Group>
       <Group>
         <Row icon={<Info size={18} />} label="Version" end={version?.version ?? ''} />

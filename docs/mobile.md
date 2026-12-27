@@ -7,7 +7,8 @@ studying on the go, with a window of its own and three tabs:
   adds a card (a deck, a front and a back).
 - **Statistics**: the streak, today's answers, how much is remembered, the cards by stage, and the reviews due in the
   next two weeks.
-- **Settings**: Sync, importing a deck file or an Anki package, and the version.
+- **Settings**: Sync, importing a deck file or an Anki package, whether cards are asked as handwriting (set on each device,
+  not synced), and the version.
 
 Settings › Sync keeps it the same as the desktop app, through a folder on the phone (one that Syncthing or a cloud app
 keeps in sync, chosen in the system's folder picker) or a WebDAV server. The sync's keys and the WebDAV password are

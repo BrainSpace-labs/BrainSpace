@@ -261,3 +261,14 @@ it('asks a handwriting card with a box to draw in, and shows the ratings after i
   expect(area.textContent).toContain('水')
   expect(host.textContent).toContain('Good')
 })
+
+it('switches handwriting off for this phone, and leaves the other card types on', async () => {
+  const setSetting = vi.fn(() => Promise.resolve())
+  Object.assign(api, { setSetting })
+  await render()
+  await click('Settings')
+  await settle(() => host.querySelector<HTMLElement>('[role="switch"][aria-label="Handwriting"]')!.click())
+  expect(setSetting).toHaveBeenCalledExactlyOnceWith('cardTypes', expect.objectContaining({ enabled: expect.not.arrayContaining(['handwriting']) as string[] }))
+  expect(setSetting).toHaveBeenCalledWith('cardTypes', expect.objectContaining({ enabled: expect.arrayContaining(['reversed', 'cloze']) as string[] }))
+  Reflect.deleteProperty(api, 'setSetting')
+})

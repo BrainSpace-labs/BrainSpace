@@ -32,7 +32,8 @@ boxes with 3 × 3 guide lines (九宫格).
       **Don't know** suggests Again.
 - [ ] Mouse, pen and touch work. Drawing does not scroll the page, and a resting palm does not draw once a pen was used.
 - [ ] The card editor fills in `text` from the card when a side has a short text in a script other than Latin.
-- [ ] The type can be switched off in Settings › Card types, set through MCP, and travels in deck files, CSV and sync.
+- [ ] The type can be switched off in Settings › Card types and, because that setting is not synced, in the phone's
+      settings. It can be set through MCP, and travels in deck files, CSV and sync.
       Versions of the app that do not know it keep it on the card.
 - [ ] AI plug-ins are not asked to suggest it: with automatic card types on, every new card would start with 23 drawings.
 - [ ] It looks right in both themes and at the width of a phone.

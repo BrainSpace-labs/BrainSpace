@@ -92,6 +92,9 @@ To add it, choose **Handwriting** under **Card types**. What to write is filled 
 other than Latin. The question is the side of the card without that word; if both sides have it, write a question of your
 own. AI does not suggest this type, but an assistant connected through MCP can add it to many cards when you ask.
 
+The phone app asks these cards too. The switch in **Settings › Card types** counts for this computer only; the phone has its
+own **Handwriting** switch in its settings.
+
 A character can look different in Chinese and Japanese. BrainSpace shows the Japanese shape when the card has kana
 on it, for example the reading.
 
