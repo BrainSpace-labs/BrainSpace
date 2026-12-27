@@ -55,7 +55,7 @@ export class PluginRegistry {
   private async releases(): Promise<RegistryRelease[]> {
     const response = await this.request(this.url, REGISTRY_TIMEOUT_MS, 'The plug-in registry could not be loaded')
     const json: unknown = await response.json().catch(() => null)
-    return parseRegistry(json, await this.options.appVersion())
+    return parseRegistry(json, await this.options.appVersion(), Boolean(this.options.url))
   }
 
   private async request(url: string, timeoutMs: number, failed: string): Promise<Response> {

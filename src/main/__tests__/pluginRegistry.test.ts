@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { parseRegistry } from '../../shared/pluginRegistry'
 import { PluginRegistry } from '../pluginRegistry'
 
 const INDEX = 'https://registry.test/registry.json'
@@ -80,6 +81,18 @@ describe('listing', () => {
     const sized = async (size: number): Promise<string | null> => (await registry(index(withRelease({ size }))).list())[0].unavailable
     expect(await sized(600_000_000)).toBeNull()
     expect(await sized(600_000_001)).toBe('It is too large to install.')
+  })
+
+  it('takes downloads only from the releases of the listed repository, except from a registry set for development', async () => {
+    const offered = (downloadUrl: string): number => parseRegistry(index(withRelease({ downloadUrl })), '0.4.1').length
+    expect(offered(DOWNLOAD)).toBe(1)
+    const elsewhere = 'http://192.168.0.5/x.bsplugin'
+    expect(offered(elsewhere)).toBe(0)
+    expect(offered('https://github.com/other/voice/releases/download/v1/voice.bsplugin')).toBe(0)
+    expect(offered('https://github.com/someone/voice/releases/download/../../../../other/x.bsplugin')).toBe(0)
+    expect(await registry(index(withRelease({ downloadUrl: elsewhere }))).list()).toHaveLength(1)
+    const fetchFile = (() => Promise.resolve(Response.json(index(withRelease({ downloadUrl: elsewhere }))))) as unknown as typeof fetch
+    expect(await new PluginRegistry({ fetchFile, appVersion: () => Promise.resolve('0.4.1') }).list()).toEqual([])
   })
 
   it('offers the newest older release that fits when the latest one does not', async () => {

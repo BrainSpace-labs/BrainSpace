@@ -38,6 +38,10 @@ interface Release {
   unavailable: string | null
 }
 
+function isReleaseAsset(downloadUrl: string, repository: string): boolean {
+  return URL.canParse(downloadUrl) && new URL(downloadUrl).href.startsWith(`${repository}/releases/download/`)
+}
+
 function unavailableReason(release: Record<string, unknown>, api: number, appVersion: string): string | null {
   const minAppVersion = isText(release.minAppVersion) ? release.minAppVersion : undefined
   if (appTooOld(minAppVersion, appVersion)) return `Needs BrainSpace ${minAppVersion} or newer. This is ${appVersion}.`
@@ -53,11 +57,12 @@ function unavailableReason(release: Record<string, unknown>, api: number, appVer
   return null
 }
 
-function parseRelease(version: string, release: unknown, appVersion: string): Release | null {
+function parseRelease(version: string, release: unknown, appVersion: string, repository: string | null): Release | null {
   if (!isObject(release) || !parseVersion(version)) return null
   const { api, size, sha256, downloadUrl } = release
   if (!Number.isSafeInteger(api) || (api as number) < 1 || !Number.isSafeInteger(size) || (size as number) <= 0) return null
   if (!isText(downloadUrl) || !isText(sha256) || !/^[a-f0-9]{64}$/.test(sha256)) return null
+  if (repository !== null && !isReleaseAsset(downloadUrl, repository)) return null
   return {
     version,
     extends: texts(release.extends).filter(isExtensionPoint),
@@ -69,23 +74,24 @@ function parseRelease(version: string, release: unknown, appVersion: string): Re
   }
 }
 
-function newestCompatible(versions: Record<string, unknown>, latest: Release, appVersion: string): Release {
+function newestCompatible(versions: Record<string, unknown>, latest: Release, appVersion: string, repository: string | null): Release {
   const older = Object.entries(versions)
-    .map(([version, release]) => parseRelease(version, release, appVersion))
+    .map(([version, release]) => parseRelease(version, release, appVersion, repository))
     .filter((release) => release !== null)
     .filter((release) => !release.unavailable && !parseVersion(release.version)!.prerelease && isNewer(latest.version, release.version))
     .sort((a, b) => compareVersions(parseVersion(b.version)!, parseVersion(a.version)!))
   return older[0] ?? latest
 }
 
-function parseEntry(entry: unknown, appVersion: string): RegistryRelease | null {
+function parseEntry(entry: unknown, appVersion: string, anyDownload: boolean): RegistryRelease | null {
   if (!isObject(entry) || !isObject(entry.versions) || !isText(entry.latest)) return null
   const { id, name, repository } = entry
   if (!isText(id) || !PLUGIN_ID.test(id) || !isText(name)) return null
   if (!isText(repository) || !repository.startsWith('https://github.com/')) return null
-  const latest = parseRelease(entry.latest, entry.versions[entry.latest], appVersion)
+  const downloadsFrom = anyDownload ? null : repository
+  const latest = parseRelease(entry.latest, entry.versions[entry.latest], appVersion, downloadsFrom)
   if (!latest) return null
-  const { downloadUrl, sha256, ...release } = latest.unavailable ? newestCompatible(entry.versions, latest, appVersion) : latest
+  const { downloadUrl, sha256, ...release } = latest.unavailable ? newestCompatible(entry.versions, latest, appVersion, downloadsFrom) : latest
   return {
     plugin: {
       id,
@@ -102,11 +108,11 @@ function parseEntry(entry: unknown, appVersion: string): RegistryRelease | null 
   }
 }
 
-export function parseRegistry(json: unknown, appVersion: string): RegistryRelease[] {
+export function parseRegistry(json: unknown, appVersion: string, anyDownload = false): RegistryRelease[] {
   if (!isObject(json) || !Array.isArray(json.plugins)) throw new Error('The plug-in registry cannot be read')
   if (json.schemaVersion !== REGISTRY_SCHEMA) throw new Error('The plug-in registry has a format this version of BrainSpace does not know. Update BrainSpace to browse plug-ins.')
   return json.plugins
-    .map((entry) => parseEntry(entry, appVersion))
+    .map((entry) => parseEntry(entry, appVersion, anyDownload))
     .filter((release) => release !== null)
     .sort((a, b) => a.plugin.name.localeCompare(b.plugin.name))
 }

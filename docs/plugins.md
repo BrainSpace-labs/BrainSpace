@@ -152,9 +152,9 @@ version aside first; if the new version fails its checks, the old one is put bac
 they install, so that a plug-in taken off the list is not installed from an old copy. The `latest` version of each
 plug-in is offered. When it needs a newer app or `api`, or uses an extension point or permission this app does not know,
 the newest older version that fits is offered instead (no prereleases); if none fits, the latest is shown with the reason. The file comes from the plug-in's own
-release, and is refused before unpacking when its size or SHA-256 differs from the registry's, or after
+release (`<repository>/releases/download/…`; an entry with another address is left out), and is refused before unpacking when its size or SHA-256 differs from the registry's, or after
 unpacking when its id or version does.
-`BRAINSPACE_PLUGIN_REGISTRY` sets another address for development, for example a local web server.
+`BRAINSPACE_PLUGIN_REGISTRY` sets another address for development, for example a local web server; its files may come from any address.
 
 **Blocked plug-ins.** `src/main/pluginBlockList.ts` loads `blocked.json` of
 [plugin-registry](https://github.com/BrainSpace-labs/plugin-registry) once a day while a plug-in is installed, and
