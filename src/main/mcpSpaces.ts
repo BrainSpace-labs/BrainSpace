@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
+import type { OfferedPluginBlock } from '../shared/plugins'
 import type { DeckInfo, ExternalChange } from '../shared/api'
 import { cappedCounts } from '../shared/folderLimits'
 import { contentTree, decksBelow, findFolderNode } from '../shared/folders'
@@ -35,6 +36,7 @@ import {
   type SpacePattern
 } from '../shared/spaces'
 import { webAddress } from '../shared/links'
+import { privateFolderOf, readSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
 import { rememberShown, withoutAutomatic } from '../shared/spaceSeen'
 import { keepExamLinks } from './examLinks'
 import { planNewItems } from './newItems'
@@ -50,10 +52,9 @@ export interface NotesAccess {
   notes: () => Notes
   trash: (absolutePath: string) => boolean
   /** The blocks the plug-ins that are on offer for a space, as the window last told. */
-  pluginBlocks?: () => { pluginId: string; id: string; title: string }[]
+  pluginBlocks?: () => OfferedPluginBlock[]
   /** What the window shows now: a deck, a folder or space (by path), a note, or another page. */
   currentView?: () => { kind: string; deckId?: number | null; path?: string; doing?: string } | null
-  pluginName?: (pluginId: string) => string | undefined
 }
 
 const SPACES = 'spaces'
@@ -184,6 +185,30 @@ export function registerSpaceTools(
     return shown?.inCalendar && date === undefined ? named : { ...named, eventId: event.id, date: null }
   }
 
+  const sharedSpaceAt = (path: string) => sharedWith(readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), path)
+  const isHiddenGroup = (path: string, g: SpaceGroup): boolean => g.private === true && sharedSpaceAt(path) !== null
+  const topDeck = (id: number): DeckInfo | undefined => {
+    const decks = service.decks()
+    let deck = decks.find((d) => d.id === id)
+    while (deck && deck.parentId !== null) {
+      const parent = deck.parentId
+      deck = decks.find((d) => d.id === parent)
+    }
+    return deck
+  }
+  const keepHiddenGroupPrivate = (path: string, g: SpaceGroup | undefined, contents: readonly SpaceModuleKind[]): void => {
+    if (!g || !isHiddenGroup(path, g)) return
+    for (const content of contents) {
+      const deck = content.kind === 'deck' ? topDeck(content.deckId) : undefined
+      const place = deck ? deck.folderPath : 'path' in content ? content.path : null
+      const shared = place ? sharedSpaceAt(place) : null
+      if (!shared) continue
+      const name = deck ? `The deck "${deck.name}"` : `"${place}"`
+      const tool = deck ? `file_deck with the deck ${deck.id}` : 'move_item'
+      throw new Error(`${name} is shared with everyone in the space "${shared.path}", but the group "${g.title}" is only for the user. Put it into the folder "${privateFolderOf(shared.path)}" first (${tool}), which takes it away from the others, or choose another group`)
+    }
+  }
+
   const nameOf = (m: SpaceModule, path: string): string => {
     if (m.kind === 'deck') return service.decks().find((d) => d.id === m.deckId)?.path ?? `deck ${m.deckId}`
     if ('path' in m) return m.path
@@ -198,6 +223,7 @@ export function registerSpaceTools(
     name: nameOf(m, path),
     width: m.w,
     collapsed: m.collapsed,
+    ...(m.private && { only_for_me: true }),
     ...(m.kind === 'deck' && { deck_id: m.deckId }),
     ...('path' in m && { path: m.path }),
     ...(m.kind === 'text' && { html: m.html }),
@@ -214,7 +240,7 @@ export function registerSpaceTools(
     background: space.background ?? null,
     icon: space.icon ?? null,
     favorite: favorites().includes(path),
-    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, modules: g.modules.map((m) => describeModule(m, path)) }))
+    groups: space.groups.map((g) => ({ id: g.id, title: g.title, collapsed: g.collapsed, ...(g.private && { only_for_me: true }), modules: g.modules.map((m) => describeModule(m, path)) }))
   })
 
   const linkUrl = (input: string): string => {
@@ -260,8 +286,7 @@ export function registerSpaceTools(
         const block = access.pluginBlocks?.().find((b) => b.pluginId === input.plugin_id && b.id === input.block_id)
         if (!block)
           throw new Error(`No plug-in that is on offers the widget "${input.block_id}" of "${input.plugin_id}"; list_plugin_blocks shows them`)
-        const pluginName = access.pluginName?.(input.plugin_id)
-        return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id, title: block.title, ...(pluginName && { pluginName }) }
+        return { kind: 'plugin', pluginId: input.plugin_id, blockId: input.block_id, title: block.title, pluginName: block.pluginName }
       }
       default:
         return { kind: input.kind }
@@ -432,7 +457,7 @@ export function registerSpaceTools(
       inputSchema: {
         path,
         module: moduleKind,
-        group_id: group.optional().describe('Leave out, with no group_title, for the first group'),
+        group_id: group.optional().describe('Leave out, with no group_title, for the first group that is not only for the user'),
         group_title: z.string().optional().describe('Makes a new group of this title and puts the module in it'),
         before_module_id: z.string().optional(),
         width: z.number().int().min(1).max(4).optional().describe('How many of the 4 columns it spans')
@@ -446,13 +471,14 @@ export function registerSpaceTools(
         ...edit(p, `Added a module to "${p}"`, (current) => {
           const s = withoutAutomatic(current, made, group_id)
           let groups = s.groups
-          let into = group_id ?? groups[0]?.id
+          let into = group_id ?? groups.find((g) => !isHiddenGroup(p, g))?.id
           if (group_title !== undefined || !into) {
             const fresh = newGroup(group_title ?? 'Modules')
             groups = [...groups, fresh]
             into = fresh.id
           }
           if (!groups.some((g) => g.id === into)) throw new Error(`There is no group ${into}`)
+          keepHiddenGroupPrivate(p, groups.find((g) => g.id === into), [made])
           if (wanted.kind === 'exam' && wanted.date) saveExam(ownExam(wanted, wanted.date, p))
           return {
             ...s,
@@ -497,6 +523,7 @@ export function registerSpaceTools(
           const found = s.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
           if (!found) throw new Error(`There is no module ${module_id}`)
           if (group_id && !s.groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
+          keepHiddenGroupPrivate(p, s.groups.find((g) => g.id === group_id), [found])
           const base = { w: width ?? found.w, collapsed: collapsed ?? found.collapsed }
           const next: SpaceModule =
             found.kind === 'text' ? { ...found, ...base, html: html ?? found.html }
@@ -561,6 +588,17 @@ export function registerSpaceTools(
   }
   const folderPath = z.string().describe('A folder of the notes folder; "" is its top level')
   const notePath = z.string().min(1).describe('The path of a note or folder, e.g. "Semester 1/Intro" or "Semester 1/Intro.md"')
+
+  const shareWithOthers = z
+    .boolean()
+    .optional()
+    .describe('Set to true only when the user agreed that the other members of the shared space get the item. Needed to move something out of "Only for me" (the folder "Private" of a shared space) into the space')
+  const checkSharing = (from: string, folder: string, agreed: boolean | undefined): { shared_with_members_of?: string } => {
+    const space = service.spaceThatWouldGet(from, folder)
+    if (space === null) return {}
+    if (!agreed) throw new Error(`This is in "Only for me". In "${folder}" all members of the shared space "${space}" would get it. Ask the user, then call again with share_with_others: true`)
+    return { shared_with_members_of: space }
+  }
 
   server.registerTool(
     'list_notes',
@@ -663,6 +701,7 @@ export function registerSpaceTools(
       if (space) {
         const { groups } = spaceAt(space)
         if (group_id && !groups.some((g) => g.id === group_id)) throw new Error(`There is no group ${group_id}`)
+        keepHiddenGroupPrivate(space, groups.find((g) => g.id === group_id), items.map((item) => ({ kind: 'note', path: [base, item.path].filter(Boolean).join('/') })))
       }
       for (const item of planNewItems(notes, base, items, skip_existing === true)) {
         if (item.exists) skipped.push(item.path)
@@ -701,6 +740,7 @@ export function registerSpaceTools(
     { description: 'Rename a note or folder. Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, name: z.string().min(1) } },
     ({ path: given, name }) => {
       const p = existing(given)
+      service.checkRename(p)
       const to = access.notes().rename(p, name)
       relocate(p, to)
       changed({ summary: `Renamed "${p}" to "${to}"` })
@@ -710,13 +750,15 @@ export function registerSpaceTools(
 
   server.registerTool(
     'move_item',
-    { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow.', inputSchema: { path: notePath, folder: folderPath } },
-    ({ path: given, folder }) => {
+    { description: 'Move a note or folder into another folder ("" for the top level). Spaces, their modules and the links in notes follow. Out of "Only for me" into its shared space the other members get it: that needs share_with_others.', inputSchema: { path: notePath, folder: folderPath, share_with_others: shareWithOthers } },
+    ({ path: given, folder, share_with_others }) => {
       const p = existing(given)
+      service.checkFolderMove(p, folder)
+      const shared = checkSharing(p, folder, share_with_others)
       const to = access.notes().move(p, folder)
       relocate(p, to)
       changed({ summary: `Moved "${p}" to "${to}"` })
-      return text({ path: to })
+      return text({ path: to, ...shared })
     }
   )
 
@@ -738,11 +780,12 @@ export function registerSpaceTools(
 
   server.registerTool(
     'file_deck',
-    { description: 'File a deck in a folder, or take it out of its folder with folder: null.', inputSchema: { deck_id: z.number().int(), folder: z.string().nullable() }, annotations: { idempotentHint: true } },
-    ({ deck_id, folder }) => {
+    { description: 'File a deck in a folder, or take it out of its folder with folder: null. Out of "Only for me" into its shared space the other members get it: that needs share_with_others.', inputSchema: { deck_id: z.number().int(), folder: z.string().nullable(), share_with_others: shareWithOthers }, annotations: { idempotentHint: true } },
+    ({ deck_id, folder, share_with_others }) => {
+      const shared = checkSharing(service.folderOfDeck(deck_id) ?? '', folder ?? '', share_with_others)
       service.moveDeckToFolder(deck_id, folder, access.notes().tree())
       changed({ summary: folder ? `Filed deck ${deck_id} in "${folder}"` : `Took deck ${deck_id} out of its folder` })
-      return text({ deck_id, folder })
+      return text({ deck_id, folder, ...shared })
     }
   )
 
@@ -929,9 +972,10 @@ export function registerSpaceTools(
       const found = source.groups.flatMap((g) => g.modules).find((m) => m.id === module_id)
       if (!found) throw new Error(`There is no module ${module_id}`)
       const undoToken = undoPoint()
-      const { id: _id, w, collapsed, ...kind } = found
+      const { id: _id, w, collapsed, private: _private, ...kind } = found
+      const isPrivate = found.private === true || source.groups.some((g) => g.private && g.modules.includes(found))
       const exam = found.kind === 'exam' ? examOf(from, found) : null
-      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed }
+      const copied: SpaceModule = { ...newModule(kind), ...(exam?.inCalendar && { eventId: exam.event.id, date: null }), w, collapsed, ...(isPrivate && { private: true }) }
       let after = spaces()[from]
       if (!copy) after = rememberShown({ ...source, groups: source.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== module_id) })) }, source)
       const target = spaces()[to]
@@ -952,7 +996,7 @@ export function registerSpaceTools(
       description: 'The blocks that plug-ins that are on offer for a space, to put in with add_space_module as kind plugin, plugin_id and block_id. Empty while the window is not open or no plug-in has one.',
       annotations: read.annotations
     },
-    () => text((access.pluginBlocks?.() ?? []).map((b) => ({ plugin_id: b.pluginId, block_id: b.id, title: b.title })))
+    () => text((access.pluginBlocks?.() ?? []).map((b) => ({ plugin_id: b.pluginId, plugin: b.pluginName, block_id: b.id, title: b.title, description: b.description })))
   )
 
   server.registerTool(

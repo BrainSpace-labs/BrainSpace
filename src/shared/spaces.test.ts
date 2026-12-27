@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DeckInfo } from './api'
 import { contentTree } from './folders'
 import type { NoteEntry } from './notes'
-import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, nameOfPluginId, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, type Space } from './spaces'
+import { COLUMNS, DEFAULT_SPACE_DEFAULTS, decksOfGroup, generateSpace, moveModule, nameOfPluginId, newGroup, newModule, onlyStarterGroup, readSpaceDefaults, readSpaces, relocateSpaces, unsorted, withPrivate, type Space } from './spaces'
 
 const deck = (id: number, name: string, folderPath: string | null): DeckInfo => ({
   id,
@@ -192,4 +192,12 @@ it('keeps the names of a plug-in widget, so that others see which plug-in they l
   expect(read({ ...named, title: 7, pluginName: '' })).not.toHaveProperty('title')
   expect(read({ ...named, title: 7, pluginName: '' })).not.toHaveProperty('pluginName')
   expect(nameOfPluginId('word-cloud')).toBe('Word cloud')
+})
+
+it('reads back which widgets and groups are only for me, and nothing else as such', () => {
+  const [a, b] = [newModule({ kind: 'stats' }), newModule({ kind: 'text', html: 'b' })]
+  const groups = [{ ...newGroup('Mine', [withPrivate(a, true)]), private: true }, { ...newGroup('Ours', [{ ...b, private: 'yes' } as unknown as typeof b]), private: false }]
+  const read = readSpaces({ A: { color: 'sky', pattern: 'dots', groups } }).A
+  expect(read.groups.map((g) => [g.private, g.modules[0].private])).toEqual([[true, true], [undefined, undefined]])
+  expect('private' in withPrivate(read.groups[0], false)).toBe(false)
 })

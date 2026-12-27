@@ -16,6 +16,7 @@ import type {
   PluginPanel,
   PluginRegistrations,
   PluginSettingsSection,
+  PluginSpaceSetup,
   PluginStatsBlock
 } from '../../../shared/pluginUi'
 
@@ -39,6 +40,7 @@ export interface ContributionTypes {
   cardType: Bound<PluginCardType>
   graphView: Bound<PluginGraphView>
   statsBlock: Bound<PluginStatsBlock>
+  spaceSetup: Bound<PluginSpaceSetup>
 }
 
 export type ContributionKind = keyof ContributionTypes
@@ -59,7 +61,8 @@ export const POINT_OF: Record<ContributionKind, ExtensionPoint> = {
   menuItem: 'menu.item',
   cardType: 'card.type',
   graphView: 'graph.view',
-  statsBlock: 'stats.block'
+  statsBlock: 'stats.block',
+  spaceSetup: 'space.setup'
 }
 
 export interface Contribution<K extends ContributionKind> {
@@ -143,11 +146,19 @@ const need = (item: unknown, what: string, texts: string[], functions: string[])
   return complete ? null : `${what} needs ${[...texts, ...functions].join(', ')}`
 }
 
+const optionalTexts = (item: unknown, what: string, keys: string[]): string | null => {
+  const fields = item as Record<string, unknown>
+  const wrong = keys.find((key) => fields[key] !== undefined && !isText(fields[key]))
+  return wrong ? `${what}’s ${wrong} must be a text` : null
+}
+
 const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
   page: (p) => need(p, 'a page', ['id', 'title'], ['render']),
   nav: (n) => need(n, 'a sidebar entry', ['id', 'label', 'pageId'], []),
   panel: (p) => need(p, 'a panel', ['id', 'title'], ['render']),
-  dashboardBlock: (b) => need(b, 'a dashboard block', ['id', 'title'], ['render']),
+  dashboardBlock: (b) =>
+    need(b, 'a dashboard block', ['id', 'title'], ['render']) ??
+    optionalTexts(b, 'a dashboard block', ['description', 'preview']),
   deckAction: (a) => need(a, 'a deck action', ['id', 'label'], ['onClick']),
   deckMenu: (m) => need(m, 'a deck menu item', ['id', 'label'], ['onClick']),
   cardMenu: (m) => need(m, 'a card menu item', ['id', 'label'], ['onClick']),
@@ -160,7 +171,8 @@ const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
     need(t, 'a card type', ['id', 'label'], ['render']) ??
     (['function', 'undefined'].includes(typeof (t as PluginCardType).edit) ? null : 'a card type’s edit must be a function'),
   graphView: (v) => need(v, 'a graph view', ['id', 'label'], ['render']),
-  statsBlock: (b) => need(b, 'a statistics block', ['id', 'title'], ['render'])
+  statsBlock: (b) => need(b, 'a statistics block', ['id', 'title'], ['render']),
+  spaceSetup: (s) => need(s, 'a space setup', ['id', 'title'], ['render', 'onCreated'])
 }
 
 /**
@@ -218,6 +230,7 @@ export function registrationsFor(
     menuItem: make('menuItem'),
     cardType: make('cardType'),
     graphView: make('graphView'),
-    statsBlock: make('statsBlock')
+    statsBlock: make('statsBlock'),
+    spaceSetup: make('spaceSetup')
   }
 }

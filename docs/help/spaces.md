@@ -16,6 +16,8 @@ its design, and the preview beside them shows the space as you choose:
 4. **Start:** an **Overview** with the statistics, or one of the [templates](help:spaces#templates).
 5. **Daily goal:** how many new cards and reviews a day, from **Gentle** to **Sprint**, with your own numbers, or without
    a limit. These are the [daily limits](help:studying#deck-options) of the space.
+6. **Plug-ins:** only there when a plug-in takes part, for example to link a course. It is optional, and the plug-in does
+   its part once the space is made.
 
 **Next** or [[↵]] goes on, and **Back** or a step at the top takes you to an earlier one. On a choice you have not made
 yet, [[↵]] picks it first, and in a number of the daily goal it takes you to **Create space**. In a hurry, choose **Skip and create** right after the name: the steps left keep their defaults.
@@ -33,6 +35,10 @@ Choose **Study** on a tile to start reviewing its due cards. Filter spaces by **
 starred ones at the top of the sidebar and on the start page.
 
 To rename a space, right-click it in the sidebar and choose **Rename…**. The folder gets the new name too.
+
+## Working together
+
+Click **Share** next to a space's name to work in it with others ([shared spaces](help:shared-spaces)).
 
 ## Templates
 

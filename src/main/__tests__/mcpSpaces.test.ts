@@ -6,6 +6,7 @@ import { z } from 'zod'
 import type { ExternalChange } from '../../shared/api'
 import { sortNewIn } from '../../shared/spaceAutoSort'
 import { readCalendarEvents } from '../../shared/calendar'
+import { SHARED_SPACES_SETTING } from '../../shared/sharedSpaces'
 import { readSpaces } from '../../shared/spaces'
 import { Store } from '../db'
 import { registerSpaceTools } from '../mcpSpaces'
@@ -333,6 +334,22 @@ it('counts what is due in a folder within its daily limits, as studying it does'
   expect(call('study_next_in_space', { path: 'Math' }).left_today).toEqual(due)
 })
 
+it('keeps a widget only for me when it goes to another space', () => {
+  for (const path of ['A', 'B']) {
+    notes.createFolder('', path)
+    call('create_space', { path, empty: true })
+  }
+  for (const html of ['own', 'inside']) call('add_space_module', { path: 'A', group_title: html, module: { kind: 'text', html } })
+  const spaces = readSpaces(service.settings().spaces)
+  const [own, inside] = spaces.A.groups
+  own.modules[0].private = true
+  inside.private = true
+  service.setSetting('spaces', spaces)
+  expect(groupsOf('A')).toMatchObject([{ modules: [{ only_for_me: true }] }, { only_for_me: true }])
+  for (const module of [own.modules[0], inside.modules[0]]) call('move_space_module', { path: 'A', module_id: module.id, to: 'B', group_title: 'G' })
+  expect(readSpaces(service.settings().spaces).B.groups.flatMap((g) => g.modules.map((m) => m.private))).toEqual([true, true])
+})
+
 it('moves or copies a module to another space, lists plug-in blocks, finds notes and makes a deck in a folder', () => {
   notes.createFolder('', 'A')
   notes.createFolder('', 'B')
@@ -504,6 +521,56 @@ describe('a background of a plug-in', () => {
   })
 })
 
+describe('a group that is only for the user in a shared space', () => {
+  const GROUPS = ['mine', 'ours']
+  const mine = () => groupsOf('Math').find((g) => g.title === 'mine')!
+  const ours = () => groupsOf('Math').find((g) => g.title === 'ours')!
+
+  beforeEach(() => {
+    notes.createFolder('', 'Math')
+    notes.createFolder('Math', 'Private')
+    notes.createNote('Math', 'Rings')
+    notes.createNote('Math/Private', 'Diary')
+    call('create_space', { path: 'Math', empty: true })
+    for (const title of GROUPS) call('add_space_group', { path: 'Math', title })
+    const spaces = readSpaces(service.settings().spaces)
+    const groups = spaces.Math.groups.map((g) => (g.title === 'mine' ? { ...g, private: true } : g))
+    service.setSetting('spaces', { ...spaces, Math: { ...spaces.Math, groups } })
+    service.setSetting('sharedSpaces', { 's-00000000': 'Math' })
+  })
+
+  it('does not take what the others have', () => {
+    const { id: deck } = service.createDeck('Algebra')
+    const { id: sub } = service.createDeck('Groups', deck)
+    call('file_deck', { deck_id: deck, folder: 'Math' })
+    for (const module of [{ kind: 'note', path: 'Math/Rings' }, { kind: 'deck', deck_id: deck }, { kind: 'deck', deck_id: sub }])
+      expect(() => call('add_space_module', { path: 'Math', group_id: mine().id, module })).toThrow('is shared with everyone in the space "Math"')
+    expect(() => call('create_items', { base: 'Math', items: [{ path: 'Sums' }], space: 'Math', group_id: mine().id })).toThrow('is shared with everyone')
+    expect(mine().modules).toEqual([])
+    expect(() => notes.read('Math/Sums.md')).toThrow()
+
+    const { module_id } = call('add_space_module', { path: 'Math', group_id: ours().id, module: { kind: 'note', path: 'Math/Rings' } })
+    expect(() => call('update_space_module', { path: 'Math', module_id, group_id: mine().id })).toThrow('Math/Private')
+    expect(ours().modules).toHaveLength(1)
+  })
+
+  it('takes what is only for the user, and what shows no content', () => {
+    call('add_space_module', { path: 'Math', group_id: mine().id, module: { kind: 'note', path: 'Math/Private/Diary' } })
+    call('add_space_module', { path: 'Math', group_id: mine().id, module: { kind: 'text', html: 'x' } })
+    expect(mine().modules.map((m) => m.kind)).toEqual(['note', 'text'])
+  })
+
+  it('is not the one a module goes into without a group', () => {
+    call('add_space_module', { path: 'Math', module: { kind: 'text', html: 'x' } })
+    expect(mine().modules).toEqual([])
+    expect(ours().modules).toHaveLength(1)
+    call('delete_space_group', { path: 'Math', group_id: ours().id })
+    call('add_space_module', { path: 'Math', module: { kind: 'text', html: 'y' } })
+    expect(mine().modules).toEqual([])
+    expect(groupsOf('Math')).toHaveLength(2)
+  })
+})
+
 it('reads and writes only notes, so that a PDF is never overwritten', () => {
   notes.createFolder('', 'Uni')
   notes.createNote('', 'Uni')
@@ -567,7 +634,7 @@ it('puts only plug-in widgets on offer and stored images in a space', () => {
   registerSpaceTools(
     { registerTool: ((name: string, _config: unknown, handler: Handler) => void (seen[name] = handler)) as never },
     service,
-    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', id: 'time', title: 'Time' }], pluginName: (id) => (id === 'clock' ? 'World clock' : undefined) },
+    { notes: () => notes, trash: () => true, pluginBlocks: () => [{ pluginId: 'clock', pluginName: 'World clock', id: 'time', title: 'Time' }] },
     () => {},
     { hasImage: (name) => name === 'there.png' }
   )
@@ -620,4 +687,39 @@ it('refuses new items that differ only in capitals, which are one file on macOS 
   expect(() => call('create_items', { base: '', items: [{ path: 'ok' }, { path: 'Intro' }, { path: 'intro' }] })).toThrow('nothing was made')
   expect(() => call('create_items', { base: '', items: [{ path: 'Caf\u00e9' }, { path: 'Cafe\u0301' }] })).toThrow('nothing was made')
   expect(notes.tree()).toEqual(before)
+})
+
+describe('something in "Only for me" of a shared space', () => {
+  const space = { doc: 's-11111111-2222-4333-8444-555555555555', path: 'Algebra' }
+  let deck: number
+
+  beforeEach(() => {
+    notes.createFolder('', 'Algebra')
+    notes.createFolder('Algebra', 'Private')
+    notes.createFolder('Algebra', 'Week 1')
+    notes.createFolder('', 'Mine')
+    notes.createNote('Algebra/Private', 'Diary')
+    service.createDeck('Doubts')
+    deck = service.decks()[0].id
+    call('file_deck', { deck_id: deck, folder: 'Algebra/Private' })
+    service.setSetting(SHARED_SPACES_SETTING, { [space.doc]: space.path })
+  })
+
+  it.each(['Algebra', 'Algebra/Week 1'])('is not shared by a move to %s unless the call says so', (folder) => {
+    expect(() => call('move_item', { path: 'Algebra/Private/Diary', folder })).toThrow('share_with_others')
+    expect(() => call('file_deck', { deck_id: deck, folder })).toThrow('share_with_others')
+    expect(notes.read('Algebra/Private/Diary.md')).toBe('')
+    expect(service.folderOfDeck(deck)).toBe('Algebra/Private')
+    expect(call('move_item', { path: 'Algebra/Private/Diary', folder, share_with_others: true })).toEqual({ path: `${folder}/Diary.md`, shared_with_members_of: 'Algebra' })
+    expect(call('file_deck', { deck_id: deck, folder, share_with_others: true })).toEqual({ deck_id: deck, folder, shared_with_members_of: 'Algebra' })
+  })
+
+  it('is not shared either when the path is written in other letters', () => {
+    expect(service.spaceThatWouldGet('algebra/private/Diary.md', 'ALGEBRA')).toBe('Algebra')
+  })
+
+  it('moves without a question to where nobody else gets it', () => {
+    expect(call('file_deck', { deck_id: deck, folder: null })).toEqual({ deck_id: deck, folder: null })
+    expect(call('move_item', { path: 'Algebra/Private/Diary', folder: 'Mine' })).toEqual({ path: 'Mine/Diary.md' })
+  })
 })
