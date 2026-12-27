@@ -103,8 +103,8 @@ tccutil reset SpeechRecognition com.brainspace.speech
 
 ## Updating BrainSpace
 
-Once a day at most, BrainSpace asks GitHub for the latest release when it starts. What happens next depends on how you
-installed it:
+When it starts, BrainSpace asks GitHub for the latest release, once a day at most. While an update is waiting to be
+installed, it checks the update's files on GitHub at every start. What happens next depends on how you installed it:
 
 - **On macOS, and on Windows with the Setup:** BrainSpace downloads a newer version in the background and tells you when
   it is ready. Click **Restart and update** to install it. **Later** hides the notice until the next start.
@@ -114,7 +114,11 @@ installed it:
   a security fix comes back after three days.
 
 If the download fails, BrainSpace shows the notice with **View release** for these important releases and stays quiet
-about smaller ones. It tries again at the next start.
+about smaller ones. It tries the download again at every start. Without an internet connection, an update that was
+already downloaded is offered again at the next start with a connection.
+
+If the installation fails, BrainSpace says so, at the latest when you open it again, and you keep the version you had.
+Click **View release** to download the new version yourself, or wait: the update is offered again at the next start.
 
 To look for an update yourself, click **Check now** in **Settings › Updates**. It also shows smaller releases, and works
 when automatic updates are off.

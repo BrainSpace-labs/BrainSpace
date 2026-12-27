@@ -18,6 +18,8 @@ Until now it only shows a link to the release page, and only for releases with b
 - [ ] The .deb, the AppImage and the Windows .zip never replace themselves. They keep the notice with **View release**.
 - [ ] When the download fails, the app behaves as before: a notice with a link for a major or security release, else
       nothing.
+- [ ] When the installation fails, the app says so before it closes if it can, and at the next start with **View release**.
+      The start after that offers the update again.
 - [ ] An older release never replaces a newer app, for example a prerelease.
 - [ ] Settings › Updates › Automatic updates switches the daily check and the download off.
 - [ ] A release carries the update files for macOS and Windows.
@@ -29,7 +31,8 @@ Until now it only shows a link to the release page, and only for releases with b
   `electrobun.config.ts` points to `https://github.com/<repository>/releases/latest/download`, which leaves
   prereleases out.
 - `src/main/updateCheck.ts` still asks GitHub once a day and decides whether a release is newer. Only then does
-  `src/main/selfUpdate.ts` start the updater, which itself only compares build hashes.
+  `src/main/selfUpdate.ts` start the updater, which itself only compares build hashes. While an update is pending, the
+  updater fetches its files' metadata at every start.
 - The app's `before-quit` handler holds the first quit until the shutdown is done, which would cancel the update. So the
   shutdown runs first and the update is applied after it.
 - `scripts/package.mjs` copies the update files into `dist/release/` and sets `updateAuthority` to `external` in the

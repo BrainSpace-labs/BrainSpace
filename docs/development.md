@@ -54,10 +54,14 @@ whose download failed, show a notice with a link when they are a major version b
 the release's notes carry the line `Security: yes`, which the maintainers add by hand to the draft while `release.yml`
 builds it, or right after it is published, when a release fixes a security problem (the notes are made from PR titles, so the word alone would raise the notice for everyone).
 Without a download, newer patch and minor versions are left alone. Prereleases are not looked at, and without network or a readable release nothing is shown.
-The check runs at most once a day: the answer and its ETag are kept in the `updateCheckCache` setting, and after a day the
+GitHub's API is asked at most once a day: the answer and its ETag are kept in the `updateCheckCache` setting, and after a day the
 request carries `If-None-Match`, so that an unchanged release is a 304, which does not count against GitHub's limit of 60
 requests an hour per address. Settings › Updates › Automatic updates (`checkForUpdates`, on by default) switches it off.
 The Check now button there asks at once (`checkForUpdateNow`).
+While a newer release is not installed, an app that updates itself also fetches `update.json` and `checksum.json` at every
+start, and tries a failed download again, because the updater only offers an update it has just checked.
+Restart and update keeps the release in the `updateInstallStarted` setting. When the next start still runs an older version,
+the installation failed: the app says so once, with a link to the release, and offers the update again at the start after that.
 "Later" hides the offer to restart until the next start. "Not now" hides the notice with the link for that release; a notice about a security fix comes back three days later
 (`src/shared/updateNotice.ts`).
 

@@ -38,7 +38,7 @@ export function UpdateSettings() {
   return (
     <SettingsSection title="Updates">
       <SettingRow label="Automatic updates"
-        description="Once a day at most, BrainSpace checks GitHub for a newer release and downloads it. You choose when to restart. The .deb, the AppImage and the Windows .zip only tell you about important releases. No deck or card data is sent.">
+        description="BrainSpace checks GitHub for a newer release once a day, and at every start while an update is waiting, and downloads it. You choose when to restart. The .deb, the AppImage and the Windows .zip only tell you about important releases. No deck or card data is sent.">
         <SettingsSwitch checked={on} onCheckedChange={setOn} />
       </SettingRow>
       <SettingRow label="Check for updates" description={describe(check)}>
