@@ -198,7 +198,7 @@ describe('space backgrounds', () => {
 
   it('accepts the example of the documentation', () => {
     const section = readFileSync(join(import.meta.dirname, '../../../docs/plugins.md'), 'utf8').split('### 1.16 Space backgrounds')[1]
-    const manifest = parseManifest(JSON.parse(/```json\n([\s\S]*?)```/.exec(section)![1]))
+    const manifest = parseManifest(JSON.parse(/```json\r?\n([\s\S]*?)```/.exec(section)![1]))
     expect(manifest.extends).toEqual(['space.background'])
     expect(manifest.spaceBackgrounds.length).toBeGreaterThan(1)
   })
@@ -498,6 +498,10 @@ describe('vectors', () => {
     expect([...decodeVector(encodeVector(v))]).toEqual([0.5, -0.25, 1])
     expect(() => decodeVector('AAA')).toThrow('broken vector')
   })
+})
+
+it('accepts space.setup among the parts a plug-in extends', () => {
+  expect(parseManifest({ id: 'extra', name: 'x', version: '1', api: 1, ui: 'ui.js', extends: ['space.setup'] }).extends).toEqual(['space.setup'])
 })
 
 describe('statsBlocks', () => {
