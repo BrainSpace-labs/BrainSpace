@@ -1321,12 +1321,18 @@ export class Store {
       const place = rank(this.searchFields.of(card.id, card))
       return place === null ? [] : [{ id: card.id, place }]
     })
-    const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
-    this.searchFields.keepAtMost(n)
+    this.forgetFieldsOfDeletedCards()
     return matches
       .sort((a, b) => a.place - b.place)
       .slice(0, limit)
       .map((match) => match.id)
+  }
+
+  private forgetFieldsOfDeletedCards(): void {
+    const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
+    if (this.searchFields.size <= n) return
+    const rows = this.db.prepare(`SELECT id FROM cards`).all() as { id: number }[]
+    this.searchFields.keepOnly(new Set(rows.map((row) => row.id)))
   }
 
   private cardsById(ids: readonly number[]): StoredCard[] {

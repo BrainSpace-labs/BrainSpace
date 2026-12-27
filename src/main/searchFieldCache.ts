@@ -15,7 +15,11 @@ export class SearchFieldCache {
     return fields
   }
 
-  keepAtMost(cards: number): void {
-    if (this.cached.size > cards) this.cached.clear()
+  get size(): number {
+    return this.cached.size
+  }
+
+  keepOnly(ids: ReadonlySet<number>): void {
+    for (const id of this.cached.keys()) if (!ids.has(id)) this.cached.delete(id)
   }
 }
