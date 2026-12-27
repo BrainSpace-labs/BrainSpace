@@ -91,12 +91,18 @@ export function HandwritingModel({ text, lang }: { text: string; lang?: string }
   )
 }
 
+interface PenState {
+  used: boolean
+  drawing: number | null
+}
+
 function DrawingBox({
   box,
   label,
   template,
   drawing,
   disabled,
+  pen,
   onStart,
   onStroke
 }: {
@@ -105,12 +111,12 @@ function DrawingBox({
   template: Template
   drawing: Drawing
   disabled: boolean
+  pen: MutableRefObject<PenState>
   onStart: () => void
   onStroke: (stroke: HandwritingStroke) => void
 }) {
   const width = box.width * SIZE
-  const active = useRef<{ pointer: number; points: HandwritingPoint[] } | null>(null)
-  const penUsed = useRef(false)
+  const points = useRef<HandwritingPoint[] | null>(null)
   const [current, setCurrent] = useState<HandwritingStroke | null>(null)
 
   const pointsOf = (e: PointerEvent<SVGSVGElement>): HandwritingPoint[] => {
@@ -122,24 +128,26 @@ function DrawingBox({
     ])
   }
   const start = (e: PointerEvent<SVGSVGElement>): void => {
-    if (e.pointerType === 'pen') penUsed.current = true
-    if (disabled || active.current || e.button !== 0 || (e.pointerType === 'touch' && penUsed.current)) return
+    if (e.pointerType === 'pen') pen.current.used = true
+    if (disabled || pen.current.drawing !== null || e.button !== 0 || (e.pointerType === 'touch' && pen.current.used)) return
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    active.current = { pointer: e.pointerId, points: pointsOf(e).slice(-1) }
-    setCurrent(active.current.points)
+    pen.current.drawing = e.pointerId
+    points.current = pointsOf(e).slice(-1)
+    setCurrent(points.current)
     onStart()
   }
   const move = (e: PointerEvent<SVGSVGElement>): void => {
-    if (active.current?.pointer !== e.pointerId) return
-    active.current.points = [...active.current.points, ...pointsOf(e)]
-    setCurrent(active.current.points)
+    if (!points.current || pen.current.drawing !== e.pointerId) return
+    points.current = [...points.current, ...pointsOf(e)]
+    setCurrent(points.current)
   }
   const end = (e: PointerEvent<SVGSVGElement>, keep: boolean): void => {
-    if (active.current?.pointer !== e.pointerId) return
-    const { points } = active.current
-    active.current = null
+    if (!points.current || pen.current.drawing !== e.pointerId) return
+    const stroke = points.current
+    points.current = null
+    pen.current.drawing = null
     setCurrent(null)
-    if (keep) onStroke(points)
+    if (keep) onStroke(stroke)
   }
 
   return (
@@ -201,6 +209,7 @@ export function Handwriting({
   const [order, setOrder] = useState<readonly number[]>([])
   const [peeking, setPeeking] = useState(false)
   const ownRef = useRef<(() => void) | null>(null)
+  const pen = useRef<PenState>({ used: false, drawing: null })
 
   const steps = handwritingSteps(from)
   const step = steps[at]
@@ -264,6 +273,7 @@ export function Handwriting({
                 template={template}
                 drawing={drawings[i]}
                 disabled={checked}
+                pen={pen}
                 onStart={() => setPeeking(false)}
                 onStroke={(stroke) => addStroke(i, stroke)}
               />

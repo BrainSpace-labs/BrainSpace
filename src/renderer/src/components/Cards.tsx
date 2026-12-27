@@ -894,6 +894,7 @@ function TypePreview({ card }: { card: CardRecord }) {
                 shown={{ ...variant, index: shown }}
                 front={card.front}
                 back={card.back}
+                handwritingStart="known"
                 seed={`${card.id}:${round}`}
                 checked={checked}
                 onCheck={() => setChecked(true)}

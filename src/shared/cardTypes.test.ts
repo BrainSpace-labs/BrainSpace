@@ -442,7 +442,7 @@ describe('handwriting', () => {
 
   it('takes what is written, with common other names, and refuses long or empty texts', () => {
     expect(parseVariant({ type: 'handwriting', text: ' 水 ' })).toEqual(water)
-    expect(parseVariant({ type: 'write', character: '水' })).toEqual(water)
+    expect(parseVariant({ type: 'handwritten', character: '水' })).toEqual(water)
     expect(() => parseVariant({ type: 'handwriting', text: '' })).toThrow('cannot be empty')
     expect(() => parseVariant({ type: 'handwriting', text: '水'.repeat(13) })).toThrow('at most 12')
   })

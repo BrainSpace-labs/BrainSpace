@@ -195,7 +195,7 @@ const TYPE_ALIASES: Record<string, VariantType> = {
   ordering: 'ordering', order: 'ordering', sequence: 'ordering', sort: 'ordering',
   typed: 'typed', typedanswer: 'typed', text: 'typed', input: 'typed', shortanswer: 'typed',
   reversed: 'reversed', reverse: 'reversed', backtofront: 'reversed', flipped: 'reversed', swapped: 'reversed',
-  handwriting: 'handwriting', handwritten: 'handwriting', write: 'handwriting', writing: 'handwriting'
+  handwriting: 'handwriting', handwritten: 'handwriting'
 }
 
 /** The first of these fields that is set. */
@@ -255,7 +255,7 @@ export function normalizeVariant(value: unknown): unknown {
       if (v.question === undefined) v.question = first(v, ['prompt'])
       break
     case 'handwriting':
-      if (v.text === undefined) v.text = first(v, ['answer', 'character', 'characters', 'word'])
+      if (v.text === undefined) v.text = first(v, ['character', 'characters', 'word'])
       if (v.question === undefined) v.question = first(v, ['prompt'])
       break
   }

@@ -133,3 +133,16 @@ it('ignores a resting palm once a pen was used, and a second finger while drawin
   draw(0, { pointerType: 'touch', pointerId: 7 })
   expect(ink()).toBe(2)
 })
+
+it('keeps a palm and a second finger out of the other boxes too', () => {
+  show('known', '你好')
+  pointer('pointerdown', 0, 1, { pointerType: 'touch', pointerId: 2 })
+  draw(1, { pointerType: 'touch', pointerId: 3 })
+  pointer('pointerup', 0, 9, { pointerType: 'touch', pointerId: 2 })
+  expect([ink(0), ink(1)]).toEqual([1, 0])
+  draw(0, { pointerType: 'pen', pointerId: 5 })
+  draw(1, { pointerType: 'touch', pointerId: 6 })
+  expect([ink(0), ink(1)]).toEqual([2, 0])
+  draw(1, { pointerType: 'pen', pointerId: 5 })
+  expect(ink(1)).toBe(1)
+})
