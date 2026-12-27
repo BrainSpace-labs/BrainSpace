@@ -19,6 +19,7 @@ let service: Service
 let manager: PluginManager
 let events: { name: string; payload: unknown }[]
 let appVersion: string | null
+let revoked: string[]
 
 const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
@@ -34,6 +35,7 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
+    revokeMcp: (id) => revoked.push(id),
     appVersion: () => Promise.resolve(appVersion),
     timing: { ...timing, ...change }
   })
@@ -44,6 +46,7 @@ beforeEach(() => {
   service = new Service(store)
   events = []
   appVersion = '1.0.0'
+  revoked = []
   turnOnDeveloperMode(dataDir())
   manager = create()
 })
@@ -264,6 +267,24 @@ describe('turning on and off', () => {
     expect(manager.has('study.outcome')).toBe(true)
   })
 
+  it('revokes the MCP token of a plug-in that is switched off or uninstalled, and not once it loaded', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    revoked = []
+    await manager.setEnabled('fake-hooks', false)
+    expect(revoked).toEqual(['fake-hooks'])
+    await manager.setEnabled('fake-hooks', true)
+    const beforeConfirm = revoked.length
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(revoked).toHaveLength(beforeConfirm)
+    const loaded = revoked.length
+    await manager.uninstall('fake-hooks', false)
+    expect(revoked).toHaveLength(loaded + 1)
+    expect(revoked.at(-1)).toBe('fake-hooks')
+  })
+
   it('keeps a plug-in off that was turned off before the start, and does not run it', async () => {
     install('fake-hooks')
     await start()
@@ -420,6 +441,22 @@ describe('hooks while the app runs', () => {
     expect(service.getCard(id).reps).toBe(1)
     expect(info('slow-when-live').runtimeErrors[0]).toContain('study.beforeAnswer')
     expect(info('slow-when-live').status).toBe('ok')
+  })
+
+  it('waits once per answer for a plug-in that hangs at every study point, asks it again at the next answer, and turns it off after five', async () => {
+    install('hangs-when-live')
+    await start()
+    const ids = Array.from({ length: 5 }, (_, i) => card(`Q${i}`))
+    const started = Date.now()
+    await answerCard(service, manager, ids[0], 3, 100)
+    expect(Date.now() - started).toBeLessThan(3 * timing.hooks.filter)
+    expect(info('hangs-when-live').runtimeErrors).toEqual(['study.rating: Hangs when live did not answer in time'])
+    for (const id of ids.slice(1, 4)) await answerCard(service, manager, id, 3, 100)
+    expect(info('hangs-when-live')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(info('hangs-when-live').runtimeErrors).toHaveLength(4)
+    await answerCard(service, manager, ids[4], 3, 100)
+    expect(info('hangs-when-live')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1])
   })
 
   it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {

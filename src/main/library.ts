@@ -1,9 +1,11 @@
-import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type BigIntStats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
-import { CALENDAR_SETTING } from '../shared/calendar'
-import { NOTE_EXTENSION, parentPath } from '../shared/notes'
+import { CALENDAR_SETTING, readCalendarEvents, relocateCalendar } from '../shared/calendar'
+import { isWithin, movedPath, NOTE_EXTENSION, parentPath } from '../shared/notes'
 import type { PdfAnnotation } from '../shared/pdfs'
+import { SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
+import { readSpaces, relocateSpaces } from '../shared/spaces'
 import type { ItemKind, LibraryItem } from '../sync/library'
 import { safeName, type Notes } from './notes'
 import { PdfAnnotations } from './pdfAnnotations'
@@ -11,7 +13,7 @@ import { runProgram, type Run } from './runProgram'
 import type { Service } from './service'
 import { SYNC_FILES_SETTING, SYNC_SETTING, type SyncLibrary } from '../sync/controller'
 
-const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces']
+const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces', SHARED_SPACES_SETTING]
 
 const SYSTEM_FILES = new Set(['.DS_Store', '.localized', '.directory'])
 
@@ -71,6 +73,16 @@ export class DiskLibrary implements SyncLibrary {
     return typeof chosen === 'boolean' ? chosen : this.cloudApp() === null
   }
 
+  watchFolder(path: string, changed: () => void): () => void {
+    try {
+      const watcher = watch(join(this.root(), path), { recursive: true, persistent: false }, changed)
+      watcher.on('error', () => watcher.close())
+      return () => watcher.close()
+    } catch {
+      return () => {}
+    }
+  }
+
   signature(): string {
     const settings = this.deps.service.settings()
     const withFiles = this.withFiles()
@@ -88,12 +100,15 @@ export class DiskLibrary implements SyncLibrary {
     ])
   }
 
-  private annotationFiles(): [string, number][] {
+  private annotationFiles(): [string, number, number][] {
     const folder = join(this.root(), '.pdf-annotations')
     if (!existsSync(folder)) return []
     return readdirSync(folder)
       .filter((name) => name.endsWith('.json'))
-      .map((name) => [name, statSync(join(folder, name)).mtimeMs])
+      .flatMap((name) => {
+        const stats = statSync(join(folder, name), { throwIfNoEntry: false })
+        return stats ? [[name, stats.mtimeMs, stats.ino]] : []
+      })
   }
 
   private describe(path: string, stats: BigIntStats): LibraryItem | null {
@@ -201,6 +216,20 @@ export class DiskLibrary implements SyncLibrary {
       if (entry.name.startsWith('.')) return !SYSTEM_FILES.has(entry.name) && !entry.name.startsWith('._')
       return entry.isDirectory() && this.holdsMore(`${path}/${entry.name}`)
     })
+  }
+
+  relocate(from: string, to: string): void {
+    const { service, notes } = this.deps
+    service.relocateDeckFolders(from, to)
+    service.relocatePdfRefs(from, to)
+    const { spaces, favoriteSpaces, [CALENDAR_SETTING]: calendar } = service.settings()
+    if (spaces !== undefined) this.setSetting('spaces', relocateSpaces(readSpaces(spaces), from, to))
+    if (Array.isArray(favoriteSpaces)) this.setSetting('favoriteSpaces', favoriteSpaces.map((path: unknown) => (typeof path === 'string' && isWithin(path, from) ? movedPath(path, from, to) : path)))
+    if (calendar !== undefined) this.setSetting(CALENDAR_SETTING, relocateCalendar(readCalendarEvents(calendar), from, to))
+    const annotations = new PdfAnnotations(notes())
+    for (const [path, list] of annotations.all()) {
+      if (isWithin(path, from)) annotations.restore([{ path: movedPath(path, from, to), annotations: list }, { path, annotations: [] }])
+    }
   }
 
   settings(): Record<string, unknown> {

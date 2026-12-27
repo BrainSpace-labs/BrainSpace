@@ -52,7 +52,7 @@ function device(name: string, root = join(dir, name)): Device {
     service,
     notes: () => d.notes,
     trash: (file) => {
-      trashed.push(file.slice(d.root.length + 1))
+      trashed.push(file.slice(d.root.length + 1).replaceAll('\\', '/'))
       renameSync(file, join(bin, `${trashed.length}-${basename(file)}`))
       return Promise.resolve()
     }
