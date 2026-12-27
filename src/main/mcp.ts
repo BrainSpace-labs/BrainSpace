@@ -585,18 +585,24 @@ export function registerTools(
     },
     ({ id, front, back, tags, deck_id, variants: given }) => {
       const card = service.getCard(id)
-      changing(
-        () =>
-          service.updateCard(id, {
-            deckId: deck_id ?? card.deckId,
-            front: front === undefined ? card.front : toEditorHtml(front),
-            back: back === undefined ? card.back : toEditorHtml(back),
-            tags: tags ?? card.tags,
-            variants: given as Variant[] | undefined
-          }),
-        () => ({ summary: `Changed the card “${shortText(card.front)}” in ${card.deckName}` })
+      const token = changing(
+        () => {
+          const { failed, token } = service.updateCards([
+            {
+              id,
+              deckId: deck_id,
+              front: front === undefined ? undefined : toEditorHtml(front),
+              back: back === undefined ? undefined : toEditorHtml(back),
+              tags,
+              variants: given as Variant[] | undefined
+            }
+          ])
+          if (token === null) throw new Error(failed[0].error)
+          return token
+        },
+        (undoToken) => ({ summary: `Changed the card “${shortText(card.front)}” in ${card.deckName}`, undoToken })
       )
-      return text(cardSummary(service.getCard(id)))
+      return text({ ...cardSummary(service.getCard(id)), undo_token: token })
     }
   )
 

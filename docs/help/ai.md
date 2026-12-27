@@ -23,7 +23,7 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `add_cards` | Adds cards to a deck, with their [card types](help:card-types), and creates the deck if needed. Duplicates are skipped. |
 | `add_image` | Stores an image from a web address, a file on this computer, or base64, to show on cards. |
 | `get_card` | Shows one card. |
-| `update_card` | Changes a card's front, back, tags, deck or card types. |
+| `update_card` | Changes a card's front, back, tags, deck or card types. Can be undone. |
 | `update_cards` | Changes up to 200 cards in one call. Saves the ones that are fine, lists the others with why. Can be undone. |
 | `tag_cards` | Adds or removes tags on many cards, keeping their other tags. Can be undone. |
 | `similar_cards` | Finds the cards most like a card or a text, also in other decks. |
@@ -34,7 +34,7 @@ you can ask an assistant to make cards from your notes, tidy up a deck, look thi
 | `bookmark_cards` | Bookmarks cards, or takes the bookmark off. Can be undone. `search_cards` finds them with the term `is:bookmarked`. |
 | `move_cards` | Moves cards to another deck. Can be undone. |
 | `delete_cards` | Deletes cards. Can be undone. |
-| `undo_change` | Undoes deleting a deck or cards, or moving, suspending or bookmarking cards. |
+| `undo_change` | Undoes deleting a deck or cards, or changing, moving, suspending or bookmarking cards. |
 | `undo_space_change` | Undoes a change of a space, for example an added or removed widget. |
 | `undo_calendar_change` | Undoes a change of the calendar. |
 | `read_note`, `write_note` | Reads a note, or replaces its text. Other files, such as PDFs, are never changed. |
@@ -106,7 +106,7 @@ installed on your computer.
 - The server only listens on this computer (`127.0.0.1`). Other computers on your network cannot reach it.
 - It only runs while BrainSpace is open and the switch is on.
 - Every request needs the token. The setups you copy contain it, so keep them to yourself.
-- An assistant can change and delete cards. Deleting, moving, suspending and bookmarking can be undone, so you can ask it
+- An assistant can change and delete cards. Changing, deleting, moving, suspending and bookmarking cards can be undone, so you can ask it
   to take a change back.
 
 ## Dialog mode
