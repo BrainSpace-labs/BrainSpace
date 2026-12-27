@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { appTooOld } from '../../shared/plugins'
 import { decodeVector, encodeVector, findPlugins, parseManifest, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
+import { copyFixture } from './pluginFixtures'
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'plugins', 'fake-embeddings')
 
@@ -57,6 +58,32 @@ describe('findPlugins', () => {
     expect(() => parseManifest({ id: 'ok', name: 'x', version: '1', api: 1, main: 'm.js', methods: [{ id: 'm', label: 'M', input: 'image', download: 0 }] })).toThrow(
       'input'
     )
+  })
+})
+
+describe('permissions by api', () => {
+  const manifest = (api: number, permissions: unknown[]) => ({ id: 'perm', name: 'x', version: '1', main: 'm.js', api, permissions })
+
+  it('accepts the api 2 permissions, one per enforced channel group, and the statements', () => {
+    const names = ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'mcp', 'network', 'files', 'programs']
+    expect(parseManifest(manifest(2, names)).permissions).toEqual(names)
+  })
+
+  it('accepts the api 1 permissions as before', () => {
+    expect(parseManifest(manifest(1, ['cards', 'network', 'files', 'programs'])).permissions).toEqual(['cards', 'network', 'files', 'programs'])
+  })
+
+  it('refuses the api 1 name cards in an api 2 plug-in, and says which names api 2 has', () => {
+    expect(() => parseManifest(manifest(2, ['cards']))).toThrow('the permission “cards” is not part of api 2 (it has cards.read, cards.write, cards.delete, notes.read, notes.write, mcp, network, files, programs)')
+  })
+
+  it('refuses an api 2 name in an api 1 plug-in', () => {
+    expect(() => parseManifest(manifest(1, ['cards.read']))).toThrow('the permission “cards.read” is not part of api 1 (it has cards, network, files, programs)')
+    expect(() => parseManifest(manifest(1, ['mcp']))).toThrow('is not part of api 1')
+  })
+
+  it('still refuses a name that is not a permission at all', () => {
+    expect(() => parseManifest(manifest(2, ['cards.admin']))).toThrow('unknown permission “cards.admin”')
   })
 })
 
@@ -172,7 +199,7 @@ describe('space backgrounds', () => {
 
   it('accepts the example of the documentation', () => {
     const section = readFileSync(join(import.meta.dirname, '../../../docs/plugins.md'), 'utf8').split('### 1.16 Space backgrounds')[1]
-    const manifest = parseManifest(JSON.parse(/```json\n([\s\S]*?)```/.exec(section)![1]))
+    const manifest = parseManifest(JSON.parse(/```json\r?\n([\s\S]*?)```/.exec(section)![1]))
     expect(manifest.extends).toEqual(['space.background'])
     expect(manifest.spaceBackgrounds.length).toBeGreaterThan(1)
   })
@@ -466,12 +493,69 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   })
 })
 
+describe('text with line separators', () => {
+  const separators = [
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029']
+  ]
+  const echoing = (options: ConstructorParameters<typeof PluginProcess>[1] = {}): PluginProcess => {
+    copyFixture('echoes-text', dir)
+    const plugin = findPlugins(dir).plugins.find((p) => p.manifest.id === 'echoes-text')!
+    const p = new PluginProcess(plugin, { timeoutMs: 3000, ...options })
+    processes.push(p)
+    return p
+  }
+
+  it.each(separators)('passes %s in a request and its answer', async (_, separator) => {
+    const text = `one${separator}two`
+    expect(await echoing().call('echo', [text])).toBe(text)
+  })
+
+  it.each(separators)('passes %s in an error', async (_, separator) => {
+    const text = `one${separator}two`
+    await expect(echoing().call('fail', [text])).rejects.toThrow(text)
+  })
+
+  it.each(separators)('passes %s in a call to the app and its answer', async (_, separator) => {
+    const text = `one${separator}two`
+    const asked: unknown[] = []
+    const p = echoing({
+      onHost: (_name, args) => {
+        asked.push(...args)
+        return args[0]
+      }
+    })
+    expect(await p.call('askApp', [text])).toBe(text)
+    expect(asked).toEqual([text])
+  })
+
+  it.each(separators)('passes %s in an event', async (_, separator) => {
+    const text = `one${separator}two`
+    const told: unknown[] = []
+    await echoing({ onEvent: (name, payload) => told.push([name, payload]) }).call('tellApp', [text])
+    expect(told).toEqual([['said', { text }]])
+  })
+
+  it('passes them in a message that arrives in several pieces', async () => {
+    const text = 'a\u2028\u2029\n'.repeat(100_000)
+    expect((await echoing().call('echo', [text])) === text).toBe(true)
+  })
+
+  it('reads a last answer that has no line end', async () => {
+    expect(await echoing().call('answerWithoutLineEnd')).toBe('last words')
+  })
+})
+
 describe('vectors', () => {
   it('go across as base64 Float32 and back', () => {
     const v = Float32Array.from([0.5, -0.25, 1])
     expect([...decodeVector(encodeVector(v))]).toEqual([0.5, -0.25, 1])
     expect(() => decodeVector('AAA')).toThrow('broken vector')
   })
+})
+
+it('accepts space.setup among the parts a plug-in extends', () => {
+  expect(parseManifest({ id: 'extra', name: 'x', version: '1', api: 1, ui: 'ui.js', extends: ['space.setup'] }).extends).toEqual(['space.setup'])
 })
 
 describe('statsBlocks', () => {

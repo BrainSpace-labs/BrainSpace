@@ -58,7 +58,8 @@ existed are upgraded: deck names containing `::` (from earlier Anki imports) bec
 
 The dialog mode is a plug-in (`plugins/dialog/`, see its README, `docs/plugins.md` and `specs/plugins.md`); without it nothing of it
 appears in the app. Build it with `pnpm plugins:build` (→ `build/plugins/dialog.bsplugin`) and install it in the plug-in
-manager, or put the folder from `node plugins/dialog/build.mjs data/plugins/dialog` into `pnpm dev`'s data folder.
+manager, or put the folder from `node plugins/dialog/build.mjs data/plugins/dialog` into `pnpm dev`'s data folder
+(with **Developer mode** on in the plug-in manager).
 With it, "Talk" on a deck quizzes you by voice: an OpenAI model (default `gpt-5.4-nano`) words
 each due card as a spoken question, a voice reads it (OpenAI's `gpt-4o-mini-tts` by default; or the macOS system
 voice through `say`, which can be a Siri voice; or the plain macOS voices), macOS speech recognition listens to your answer, and
@@ -157,7 +158,8 @@ your devices. Appearance and other settings, assistant conversations and plug-in
 switch **Sync notes and files** turns this off per device; folders and spaces are synced either way. It starts off when
 the notes folder is in iCloud Drive, Dropbox or a similar folder. Changes to different passages of a note on two devices
 are merged; when both changed the same passage, the other version becomes a note beside it, "… (conflict <date>)".
-Something deleted on one device goes to the Trash on the others. When the notes folder is missing or suddenly empty,
+Something deleted on one device goes to the Trash on the others. When another member deletes a deck of a shared space
+or many of its cards, a deck file (`.bsdeck`) with what was here goes to the Trash too. When the notes folder is missing or suddenly empty,
 nothing is deleted elsewhere. Files over 50 MB and notes over 2 MB stay on their device, and the settings list them.
 On a sync server, the old versions of changed files count towards the storage.
 
@@ -321,8 +323,8 @@ use Export deck… instead: it saves the deck as a file (`.bsdeck`) that they im
 - If a shared deck has the same name as one of yours, the newer of the two gets a number, as with your own devices.
   With "Can edit" that new name is the deck's name for everyone.
 
-**Stop syncing** ends the sync with that place on this device (and signs it out of a sync server); its data and what
-is on the target stay, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
+**Stop syncing** ends the sync with that place on this device; for a sync server the button is **Sign out**, at the top
+of its section, and also ends the sign-in of this device. The data on this device and on the target stays, and the other place, when set up, goes on. The keys that open the synced data, the sign-in on
 a sync server and a WebDAV password are kept in the system's keychain (the Keychain on macOS, the Credential Manager on
 Windows, the Secret Service of GNOME or KDE on Linux), so a copy of the database file does not open them; the sync
 password itself is not stored. BrainSpace keeps them nowhere else: on a device without a keychain (Linux without GNOME
@@ -332,3 +334,17 @@ WebDAV password is not kept at all then: it is asked for after each start as wel
 database. Both are left out of database backups, so a restored backup sets sync up anew.
 
 The files on the target are described in [sync-format.md](sync-format.md).
+
+## Shared spaces
+
+People with accounts on the same sync server can work in one space: its decks, notes, PDFs and files. Learning progress
+stays personal. The owner opens **Share** in the space, makes a link with a role (`Can edit` or `Can read`) and sends it;
+the others open it with **All spaces › Join a shared space…**. The owner can change a member's role later; `Can read` also
+ends the links for editing.
+
+**Only for me** in the menu of a widget, group, deck, note, file or folder keeps it from the others, and **Share with
+everyone here** gives it back. A small lock marks it. Decks, notes, files and folders move into the folder **Only for me** of
+the space (`Private` on the disk); dragging something out asks first. Neither an exported space nor a copy made with **Save a
+copy…** contains what is only for you.
+
+[Shared spaces](help/shared-spaces.md) describes everything step by step, from setting up the server.

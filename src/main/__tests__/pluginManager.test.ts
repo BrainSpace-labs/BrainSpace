@@ -12,7 +12,7 @@ import type { BlockedPlugin } from '../../shared/pluginBlockList'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
-import { copyFixture } from './pluginFixtures'
+import { copyFixture, turnOnDeveloperMode } from './pluginFixtures'
 
 let root: string
 let store: Store
@@ -20,6 +20,7 @@ let service: Service
 let manager: PluginManager
 let events: { name: string; payload: unknown }[]
 let appVersion: string | null
+let revoked: string[]
 
 const dataDir = (): string => join(root, 'data')
 const pluginsDir = (): string => join(dataDir(), 'plugins')
@@ -37,6 +38,7 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
+    revokeMcp: (id) => revoked.push(id),
     appVersion: () => Promise.resolve(appVersion),
     loadBlockList: () => loadBlockList(),
     timing: { ...timing, ...change }
@@ -49,6 +51,8 @@ beforeEach(() => {
   service = new Service(store)
   events = []
   appVersion = '1.0.0'
+  revoked = []
+  turnOnDeveloperMode(dataDir())
   manager = create()
 })
 afterEach(() => {
@@ -268,6 +272,24 @@ describe('turning on and off', () => {
     expect(manager.has('study.outcome')).toBe(true)
   })
 
+  it('revokes the MCP token of a plug-in that is switched off or uninstalled, and not once it loaded', async () => {
+    install('fake-hooks')
+    await start()
+    windowLoads()
+    revoked = []
+    await manager.setEnabled('fake-hooks', false)
+    expect(revoked).toEqual(['fake-hooks'])
+    await manager.setEnabled('fake-hooks', true)
+    const beforeConfirm = revoked.length
+    windowLoads()
+    expect(info('fake-hooks')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(revoked).toHaveLength(beforeConfirm)
+    const loaded = revoked.length
+    await manager.uninstall('fake-hooks', false)
+    expect(revoked).toHaveLength(loaded + 1)
+    expect(revoked.at(-1)).toBe('fake-hooks')
+  })
+
   it('keeps a plug-in off that was turned off before the start, and does not run it', async () => {
     install('fake-hooks')
     await start()
@@ -424,6 +446,22 @@ describe('hooks while the app runs', () => {
     expect(service.getCard(id).reps).toBe(1)
     expect(info('slow-when-live').runtimeErrors[0]).toContain('study.beforeAnswer')
     expect(info('slow-when-live').status).toBe('ok')
+  })
+
+  it('waits once per answer for a plug-in that hangs at every study point, asks it again at the next answer, and turns it off after five', async () => {
+    install('hangs-when-live')
+    await start()
+    const ids = Array.from({ length: 5 }, (_, i) => card(`Q${i}`))
+    const started = Date.now()
+    await answerCard(service, manager, ids[0], 3, 100)
+    expect(Date.now() - started).toBeLessThan(3 * timing.hooks.filter)
+    expect(info('hangs-when-live').runtimeErrors).toEqual(['study.rating: Hangs when live did not answer in time'])
+    for (const id of ids.slice(1, 4)) await answerCard(service, manager, id, 3, 100)
+    expect(info('hangs-when-live')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(info('hangs-when-live').runtimeErrors).toHaveLength(4)
+    await answerCard(service, manager, ids[4], 3, 100)
+    expect(info('hangs-when-live')).toMatchObject({ enabled: false, status: 'failed' })
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1])
   })
 
   it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {
@@ -843,6 +881,41 @@ describe('installing after a look', () => {
     expect(result).toMatchObject({ ok: true, updated: true, previousVersion: '1.0.0', version: '2.0.0' })
   })
 
+  it('does not list the enforced permissions of an api 2 update as new when the installed api 1 version had the whole app', async () => {
+    const folder = source('fake-hooks')
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', api: 2, permissions: ['cards.read', 'cards.write', 'cards.delete', 'notes.read', 'notes.write', 'network'] })
+    const preview = await manager.stage(folder)
+    expect(preview).toMatchObject({ api: 2, installed: { version: '1.0.0', permissions: ['cards'] } })
+    expect(preview.newPermissions).toEqual(['network'])
+  })
+
+  it('lists the api 1 full access as new when an update goes back to api 1 from api 2', async () => {
+    const folder = source('fake-hooks')
+    withManifest(folder, { api: 2, permissions: ['cards.read'], ui: undefined, extends: ['study.outcome'] })
+    await manager.install(folder)
+    withManifest(folder, { version: '2.0.0', api: 1, permissions: ['cards'] })
+    const preview = await manager.stage(folder)
+    expect(preview.api).toBe(1)
+    expect(preview.newPermissions).toEqual(['cards'])
+    expect(preview.newFullAccess).toBe(true)
+  })
+
+  it.each([
+    ['a script that is no longer checked', { api: 2, permissions: ['cards.read'] }, { api: 1, permissions: [] }, [], true],
+    ['a first script', { api: 1, main: undefined, extends: [] }, { api: 2, permissions: ['cards.delete'] }, ['cards.delete'], false],
+    ['a first window part', { api: 2, permissions: ['cards.read'] }, { api: 2, permissions: ['cards.read'], ui: 'ui.js' }, [], true],
+    ['nothing, when both have a window part', { api: 1, ui: 'ui.js' }, { api: 2, permissions: ['cards.read'], ui: 'ui.js' }, [], false]
+  ])('tells an update that gains %s', async (_what, before, after, newPermissions, newFullAccess) => {
+    const folder = source('fake-hooks')
+    writeFileSync(join(folder, 'ui.js'), '')
+    const original = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as object
+    withManifest(folder, { permissions: [], ui: undefined, extends: ['study.outcome'], ...before })
+    await manager.install(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', ui: undefined, extends: ['study.outcome'], ...after }))
+    expect(await manager.stage(folder)).toMatchObject({ newPermissions, newFullAccess })
+  })
+
   it('rolls a staged update back when it fails its checks', async () => {
     await manager.install(source('fake-hooks'))
     const broken = source('fake-hooks', 'fake-hooks-v2')
@@ -906,7 +979,7 @@ describe('plug-ins that need each other', () => {
     windowLoads()
     expect(manager.isUsable('adapter')).toBe(true)
     expect(info('adapter')).toMatchObject({ enabled: true, status: 'ok', waitingFor: [], waitingReason: null })
-    expect(manager.uiSources().map((s) => [s.id, s.requires])).toEqual([['adapter', [BASE]], [BASE, []]])
+    expect(manager.uiSources().map((s) => [s.id, s.requires])).toEqual([[BASE, []], ['adapter', [BASE]]])
     expect(await asked('adapter', 'x-')).toEqual(['x-alpha', 'x-beta'])
   })
 
@@ -1043,6 +1116,106 @@ describe('plug-ins that need each other', () => {
     const result = await manager.install(incoming('adapter'))
     expect(result).toMatchObject({ ok: true })
     expect(info('adapter')).toMatchObject({ status: 'waiting', check: { ok: true } })
+  })
+
+  describe('when the window is slow to load a required plug-in', () => {
+    const TOO_SLOW = 'did not confirm'
+    const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+    const failed = (id: string): Promise<void> => vi.waitFor(() => expect(info(id).status).toBe('failed'), { timeout: 5000 })
+    const whileWindowLoads = async (work: Promise<void>): Promise<void> => {
+      const loading = setInterval(windowLoads, 10)
+      await work.finally(() => clearInterval(loading))
+      windowLoads()
+    }
+    const withWindowLimit = (windowMs: number): void => {
+      manager.stop()
+      manager = create({ ...slowRunnerTiming, windowMs })
+    }
+    beforeEach(() => withWindowLimit(400))
+
+    it.each(['a-adapter', 'z-adapter'])('turns off the required plug-in that never finishes and keeps %s waiting until it works', async (adapter) => {
+      install(BASE)
+      adapterOf(adapter, BASE)
+      await start()
+      manager.uiSources()
+      await failed(BASE)
+      expect(notice(BASE)!.reason).toContain(TOO_SLOW)
+      expect(info(adapter)).toMatchObject({ enabled: true, status: 'waiting', waitingFor: [BASE] })
+      expect(notice(adapter)).toBeUndefined()
+      await later(600)
+      expect(info(adapter)).toMatchObject({ enabled: true, status: 'waiting' })
+
+      await whileWindowLoads(manager.setEnabled(BASE, true))
+      expect(info(BASE).status).toBe('ok')
+      expect(info(adapter)).toMatchObject({ enabled: true, status: 'ok' })
+    })
+
+    it.each([
+      ['a-top', 'b-mid'],
+      ['z-top', 'y-mid']
+    ])('blames the first one of a chain, not %s or %s', async (top, mid) => {
+      install(BASE)
+      adapterOf(mid, BASE)
+      adapterOf(top, mid)
+      await start()
+      manager.uiSources()
+      await failed(BASE)
+      for (const id of [mid, top]) expect(info(id)).toMatchObject({ enabled: true, status: 'waiting' })
+      expect(manager.notices().map((n) => n.id)).toEqual([BASE])
+    })
+
+    it.each(['a-top', 'z-top'])('blames a plug-in that %s requires through one without a window module, and lets the window load it first', async (top) => {
+      install(BASE)
+      adapterOf('mid', BASE)
+      withManifest('mid', { ui: undefined })
+      adapterOf(top, 'mid')
+      await start()
+      expect(manager.uiSources().map((s) => s.id)).toEqual([BASE, top])
+      await failed(BASE)
+      expect(info(top)).toMatchObject({ enabled: true, status: 'waiting' })
+      expect(manager.notices().map((n) => n.id)).toEqual([BASE])
+    })
+
+    it('blames only the one of two required plug-ins that is too slow', async () => {
+      install(BASE)
+      installAs(BASE, 'other-base', {})
+      adapterOf('a-adapter', BASE, 'other-base')
+      await start()
+      manager.uiSources()
+      manager.reportUi(BASE, true, null)
+      await failed('other-base')
+      expect(info(BASE).status).toBe('ok')
+      expect(info('a-adapter')).toMatchObject({ enabled: true, status: 'waiting', waitingFor: ['other-base'] })
+    })
+
+    it('gives a plug-in its own full time once the required one has loaded, and turns it off when it is too slow itself', async () => {
+      withWindowLimit(1000)
+      install(BASE)
+      adapterOf('a-adapter', BASE)
+      await start()
+      manager.uiSources()
+      await later(700)
+      manager.reportUi(BASE, true, null)
+      await later(600)
+      expect(info('a-adapter').status).toBe('checking')
+      await failed('a-adapter')
+      expect(notice('a-adapter')!.reason).toContain(TOO_SLOW)
+      expect(info(BASE)).toMatchObject({ enabled: true, status: 'ok' })
+    })
+
+    it.each([
+      ['turned off', () => manager.setEnabled(BASE, false)],
+      ['uninstalled', () => manager.uninstall(BASE, false)]
+    ])('keeps a plug-in waiting when the required one is %s while it loads', async (_, end) => {
+      install(BASE)
+      adapterOf('a-adapter', BASE)
+      await start()
+      manager.uiSources()
+      await end()
+      await later(600)
+      expect(info('a-adapter')).toMatchObject({ enabled: true, status: 'waiting', waitingFor: [BASE] })
+      expect(manager.notices()).toEqual([])
+    })
   })
 
   describe('plug-ins that need each other in a circle', () => {

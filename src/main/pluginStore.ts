@@ -1,6 +1,6 @@
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { PluginCheck } from '../shared/plugins'
+import type { Permission, PluginCheck } from '../shared/plugins'
 import { isBlockList, type BlockedPlugin } from '../shared/pluginBlockList'
 import type { SecretStore } from './secrets'
 
@@ -8,10 +8,20 @@ import type { SecretStore } from './secrets'
 // <data dir>/plugins.json, and each plug-in's own settings in <data dir>/plugin-data/<id>/. Updating a plug-in
 // replaces its code only; uninstalling can remove its data too. No Electrobun import.
 
+export interface PluginAgreement {
+  hash: string
+  api: number
+  version: string
+  permissions: Permission[]
+  hasBackend: boolean
+  hasUi: boolean
+}
+
 export interface StoredPlugin {
   enabled: boolean
   check: PluginCheck | null
   switchedOff?: boolean
+  agreed?: PluginAgreement
 }
 
 export interface BlockList {
@@ -24,11 +34,13 @@ export interface StoredPluginState {
   /** Plug-ins being loaded right now. One still here at the next start crashed the app while loading. */
   loading: string[]
   blockList?: BlockList
+  developerMode: boolean
+  agreementRequired: boolean
 }
 
 const DEFAULT_PLUGIN: StoredPlugin = { enabled: true, check: null }
 
-const EMPTY: StoredPluginState = { plugins: {}, loading: [] }
+const EMPTY: StoredPluginState = { plugins: {}, loading: [], developerMode: false, agreementRequired: true }
 
 export class PluginStateFile {
   private state: StoredPluginState
@@ -43,6 +55,8 @@ export class PluginStateFile {
       return {
         plugins: raw.plugins && typeof raw.plugins === 'object' ? raw.plugins : {},
         loading: Array.isArray(raw.loading) ? raw.loading.filter((id): id is string => typeof id === 'string') : [],
+        developerMode: raw.developerMode === true,
+        agreementRequired: raw.agreementRequired === true || !raw.plugins,
         ...(isBlockList(raw.blockList?.blocked) ? { blockList: raw.blockList } : {})
       }
     } catch {
@@ -77,6 +91,25 @@ export class PluginStateFile {
     this.state.plugins[id] = next
     this.write()
     return next
+  }
+
+  get developerMode(): boolean {
+    return this.state.developerMode
+  }
+
+  setDeveloperMode(on: boolean): void {
+    this.state.developerMode = on
+    this.write()
+  }
+
+  get agreementRequired(): boolean {
+    return this.state.agreementRequired
+  }
+
+  requireAgreement(agreed: Map<string, PluginAgreement>): void {
+    for (const [id, agreement] of agreed) this.state.plugins[id] = { ...DEFAULT_PLUGIN, ...this.state.plugins[id], agreed: agreement }
+    this.state.agreementRequired = true
+    this.write()
   }
 
   forget(id: string): void {
