@@ -1,4 +1,4 @@
-import { appTooOld, isExtensionPoint, PERMISSIONS, PLUGIN_API, PLUGIN_ID, type ExtensionPoint, type Permission } from './plugins'
+import { appTooOld, isExtensionPoint, isKnownPermission, permissionProblem, PLUGIN_API, PLUGIN_ID, type ExtensionPoint, type Permission } from './plugins'
 import { compareVersions, isNewer, parseVersion } from './version'
 
 export const REGISTRY_SCHEMA = 2
@@ -26,7 +26,6 @@ export interface RegistryRelease {
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
-const isPermission = (value: unknown): value is Permission => typeof value === 'string' && Object.hasOwn(PERMISSIONS, value)
 const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : [])
 
 interface Release {
@@ -45,24 +44,27 @@ function unavailableReason(release: Record<string, unknown>, api: number, appVer
   if (api > PLUGIN_API) return 'Needs a newer version of BrainSpace.'
   const point = texts(release.extends).find((value) => !isExtensionPoint(value))
   if (point) return `Needs a newer version of BrainSpace. This one does not know the extension point “${point}”.`
-  const permission = texts(release.permissions).find((value) => !isPermission(value))
-  if (permission) return `Needs a newer version of BrainSpace. This one does not know the permission “${permission}”.`
+  const permissions = texts(release.permissions)
+  const unknown = permissions.find((value) => !isKnownPermission(value))
+  if (unknown) return `Needs a newer version of BrainSpace. This one does not know the permission “${unknown}”.`
+  const problem = permissions.map((value) => permissionProblem(value, api)).find((value) => value !== null)
+  if (problem) return `BrainSpace cannot install it: ${problem}.`
   return null
 }
 
 function parseRelease(version: string, release: unknown, appVersion: string): Release | null {
   if (!isObject(release) || !parseVersion(version)) return null
   const { api, size, sha256, downloadUrl } = release
-  if (typeof api !== 'number' || !Number.isSafeInteger(size) || (size as number) <= 0) return null
+  if (!Number.isSafeInteger(api) || (api as number) < 1 || !Number.isSafeInteger(size) || (size as number) <= 0) return null
   if (!isText(downloadUrl) || !isText(sha256) || !/^[a-f0-9]{64}$/.test(sha256)) return null
   return {
     version,
     extends: texts(release.extends).filter(isExtensionPoint),
-    permissions: texts(release.permissions).filter(isPermission),
+    permissions: texts(release.permissions).filter(isKnownPermission),
     size: size as number,
     downloadUrl,
     sha256,
-    unavailable: unavailableReason(release, api, appVersion)
+    unavailable: unavailableReason(release, api as number, appVersion)
   }
 }
 

@@ -99,6 +99,20 @@ export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
   2: [...ENFORCED_PERMISSIONS, 'network', 'files', 'programs']
 }
 
+export const isKnownPermission = (value: unknown): value is Permission =>
+  typeof value === 'string' && (isNetPermission(value) || Object.hasOwn(PERMISSIONS, value))
+
+export function permissionProblem(value: unknown, api: number): string | null {
+  if (!isKnownPermission(value)) return `unknown permission “${String(value)}”`
+  if (isNetPermission(value)) {
+    if (api < 2) return `the permission “${value}” needs api 2`
+    if (isNetHost(value.slice(NET_PREFIX.length))) return null
+    return `the permission “${value}” must name one host on the internet, in lower case and without a wildcard, port or path, like net:api.example.com (no IP address, localhost, .local or .internal)`
+  }
+  if (PERMISSIONS_BY_API[api].includes(value)) return null
+  return `the permission “${value}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`
+}
+
 export interface PluginAccess {
   api: number
   permissions: readonly Permission[]
@@ -309,18 +323,9 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
     return point
   })
-  const permissions = list(m.permissions, 'permissions').map((p): Permission => {
-    if (typeof p === 'string' && isNetPermission(p)) {
-      if (api < 2) throw new Error(`plugin.json: the permission “${p}” needs api 2`)
-      if (!isNetHost(p.slice(NET_PREFIX.length))) {
-        throw new Error(`plugin.json: the permission “${p}” must name one host on the internet, in lower case and without a wildcard, port or path, like net:api.example.com (no IP address, localhost, .local or .internal)`)
-      }
-      return p
-    }
-    if (typeof p !== 'string' || !Object.hasOwn(PERMISSIONS, p)) throw new Error(`plugin.json: unknown permission “${String(p)}”`)
-    if (!PERMISSIONS_BY_API[api].includes(p as Permission)) {
-      throw new Error(`plugin.json: the permission “${p}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`)
-    }
+  const permissions = list(m.permissions, 'permissions').map((p) => {
+    const problem = permissionProblem(p, api)
+    if (problem) throw new Error(`plugin.json: ${problem}`)
     return p as Permission
   })
 

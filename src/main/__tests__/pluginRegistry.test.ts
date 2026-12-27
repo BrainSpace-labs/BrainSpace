@@ -48,7 +48,7 @@ describe('listing', () => {
   })
 
   it('leaves out broken entries and keeps the others, sorted by name', async () => {
-    const broken = [null, { id: 'x' }, { ...entry, id: '../evil' }, { ...entry, repository: 'javascript:alert(1)' }, { ...entry, latest: '9.0.0' }, withRelease({ sha256: 'abc' }), withRelease({ size: 0 })]
+    const broken = [null, { id: 'x' }, { ...entry, id: '../evil' }, { ...entry, repository: 'javascript:alert(1)' }, { ...entry, latest: '9.0.0' }, withRelease({ sha256: 'abc' }), withRelease({ size: 0 }), withRelease({ api: 0 }), withRelease({ api: 1.5 })]
     const plugins = await registry(index(...broken, entry, { ...entry, id: 'atlas', name: 'Atlas' })).list()
     expect(plugins.map((p) => p.id)).toEqual(['atlas', 'voice'])
   })
@@ -60,6 +60,20 @@ describe('listing', () => {
     expect(await reason({ api: 99 })).toBe('Needs a newer version of BrainSpace.')
     expect(await reason({ extends: ['page', 'not.a.point'] })).toContain('does not know the extension point “not.a.point”')
     expect(await reason({ permissions: ['everything'] })).toContain('does not know the permission “everything”')
+  })
+
+  it('offers a plug-in that names web hosts, and one with the permissions of api 2', async () => {
+    const permissions = ['cards.read', 'net:api.example.com']
+    const [plugin] = await registry(index(withRelease({ api: 2, permissions }))).list()
+    expect(plugin).toMatchObject({ permissions, unavailable: null })
+  })
+
+  it('does not offer a release whose permissions the app would refuse after the download', async () => {
+    const reason = async (change: object): Promise<string | null> => (await registry(index(withRelease(change))).list())[0].unavailable
+    expect(await reason({ api: 1, permissions: ['net:api.example.com'] })).toContain('“net:api.example.com” needs api 2')
+    expect(await reason({ api: 2, permissions: ['net:localhost'] })).toContain('must name one host on the internet')
+    expect(await reason({ api: 2, permissions: ['cards'] })).toContain('“cards” is not part of api 2')
+    expect(await reason({ api: 1, permissions: ['cards.read'] })).toContain('“cards.read” is not part of api 1')
   })
 
   it('offers the newest older release that fits when the latest one does not', async () => {

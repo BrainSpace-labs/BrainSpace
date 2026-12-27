@@ -92,6 +92,12 @@ it('offers an update only for an older installed version', async () => {
   expect(host.querySelector('section[aria-label="Atlas"]')!.textContent).toContain('Installed')
 })
 
+it('names the web hosts a plug-in connects to', async () => {
+  api.pluginRegistry.mockResolvedValue([{ ...voice, permissions: ['net:api.example.com'] }])
+  await show()
+  expect(host.textContent).toContain('Connect to api.example.com')
+})
+
 it('says why a plug-in cannot be installed instead of offering it', async () => {
   api.pluginRegistry.mockResolvedValue([{ ...voice, unavailable: 'Needs BrainSpace 9.0.0 or newer. This is 0.4.1.' }])
   await show()
