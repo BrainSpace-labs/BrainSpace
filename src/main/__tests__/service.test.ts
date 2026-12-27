@@ -2299,8 +2299,8 @@ describe('handwriting', () => {
     const starts = new Set<unknown>()
     for (let i = 0; i < count; i++) {
       const item = service.study(1).item!
-      if (item.presentation.type === 'handwriting') starts.add(item.handwritingStart)
-      else expect(item).not.toHaveProperty('handwritingStart')
+      expect(item.presentation.type).toBe('handwriting')
+      starts.add(item.handwritingStart)
       service.answer(item.card.id, rating)
     }
     now += 11 * MIN

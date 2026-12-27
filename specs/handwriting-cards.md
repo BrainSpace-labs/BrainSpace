@@ -24,8 +24,9 @@ boxes with 3 × 3 guide lines (九宫格).
       write in an empty box with a **Peek** button (2), write from memory (1).
 - [ ] A card that was never answered starts at the first step, one whose last answer was Again at the second, any other
       at the last. The start is worked out from the card's answers; nothing new is stored or synced.
-- [ ] A new card with an enabled handwriting type is always asked as handwriting, so the steps are not missed. After
-      that the type is chosen at random, as for the other types.
+- [ ] With the type enabled, a card that is new or whose last answer was Again is always asked as handwriting, so the
+      steps are not missed. Any other review asks it from memory, or as one of the card's other types when it has
+      some, chosen at random. The plain card is not asked, because it would replace the writing.
 - [ ] A known card, for example one that got the type later, offers **Practise first**, which starts at the first step.
 - [ ] **Next** needs something in every box. The last stroke can be undone, the boxes cleared and a step skipped.
 - [ ] After the last repetition the drawing is shown with the template and the learner picks one of the four ratings.

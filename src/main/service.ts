@@ -1044,14 +1044,15 @@ export class Service {
     const own = card.deckId === studied ? config : this.schedulingConfig(card.deckId)
     const states = schedulingStates(this.remembered(card, own), now, own)
     const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
-    const presentation = presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes())
+    const handwritingStart = card.variants.some((v) => v.type === 'handwriting') ? this.handwritingStart(card) : undefined
+    const presentation = presentationFor(card, readCardTypeSettings(this.settings()[CARD_TYPE_SETTING]), this.offeredCardTypes(), handwritingStart)
     return {
       card: view(card),
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
       bookmarked: card.bookmarked,
       queue: card.state.kind === 'new' ? 'new' : card.state.kind === 'review' ? 'review' : 'learning',
       presentation,
-      ...(presentation.type === 'handwriting' && { handwritingStart: this.handwritingStart(card) })
+      ...(presentation.type === 'handwriting' && { handwritingStart })
     }
   }
 

@@ -15,7 +15,8 @@ cards, AI makes them for each card added, to review afterwards if you like. Thro
 `update_card` and `update_cards` take `variants`. The MCP server's instructions explain to the AI why card types
 help, which type suits which knowledge, how to add them through the tools, and whether the learner has them switched
 on. A card keeps one schedule: while studying it is shown at random as the basic card or as one of its
-variants, among the types enabled in Settings › Card types. There the whole feature can be switched off (cards are
+variants, among the types enabled in Settings › Card types. A card with handwriting is never shown as the basic card, and
+always as handwriting when it is new or was just forgotten. There the whole feature can be switched off (cards are
 then studied as front and back, and the editors and the PDF quiz hide card types), AI can make card types for every
 card added, and an AI plug-in, when one is installed, makes them. BrainSpace checks the answer and suggests a rating, which
 Enter accepts: one button rates the card that way and goes on (the keys 1–4, or "Other rating", pick another). Typed answers that match apart from case, accents or a typo count as right; otherwise an AI plug-in judges

@@ -31,6 +31,7 @@ import {
   type CardTypeSettings,
   type Variant
 } from './cardTypes'
+import type { HandwritingStart } from './handwriting'
 
 const choice: Variant = {
   type: 'choice',
@@ -437,8 +438,9 @@ describe('joinVariants', () => {
 
 describe('handwriting', () => {
   const water: Variant = { type: 'handwriting', question: '', text: '水' }
-  const asked = (id: number, reps: number, settings = DEFAULT_CARD_TYPE_SETTINGS) =>
-    presentationFor({ id, reps, back: 'water', variants: [choice, water] }, settings).type
+  const ids = Array.from({ length: 200 }, (_, i) => i + 1)
+  const askedAs = (start: HandwritingStart, variants: Variant[], settings = DEFAULT_CARD_TYPE_SETTINGS): string[] =>
+    [...new Set(ids.map((id) => presentationFor({ id, reps: start === 'new' ? 0 : 3, back: 'water', variants }, settings, new Set(), start).type))].sort()
 
   it('takes what is written, with common other names, and refuses long or empty texts', () => {
     expect(parseVariant({ type: 'handwriting', text: ' 水 ' })).toEqual(water)
@@ -447,18 +449,19 @@ describe('handwriting', () => {
     expect(() => parseVariant({ type: 'handwriting', text: '水'.repeat(13) })).toThrow('at most 12')
   })
 
-  it('always asks a new card by hand, and later cards at random', () => {
-    const later = new Set<string>()
-    for (let id = 1; id < 200; id++) {
-      expect(asked(id, 0)).toBe('handwriting')
-      later.add(asked(id, 3))
-    }
-    expect([...later].sort()).toEqual(['basic', 'choice', 'handwriting'])
+  it('always asks a new or forgotten card by hand', () => {
+    expect(askedAs('new', [choice, water])).toEqual(['handwriting'])
+    expect(askedAs('forgotten', [choice, water])).toEqual(['handwriting'])
   })
 
-  it('leaves a new card to its other types when handwriting is switched off', () => {
+  it('asks a known card by hand or as its other types, never as the plain card', () => {
+    expect(askedAs('known', [water])).toEqual(['handwriting'])
+    expect(askedAs('known', [choice, water])).toEqual(['choice', 'handwriting'])
+  })
+
+  it('leaves the card to the plain card and its other types when handwriting is switched off', () => {
     const settings: CardTypeSettings = { ...DEFAULT_CARD_TYPE_SETTINGS, enabled: ['choice'] }
-    for (let id = 1; id < 50; id++) expect(asked(id, 0, settings)).not.toBe('handwriting')
+    for (const start of ['new', 'forgotten', 'known'] as const) expect(askedAs(start, [choice, water], settings)).toEqual(['basic', 'choice'])
   })
 
   it('asks the back when the front would give the text away', () => {

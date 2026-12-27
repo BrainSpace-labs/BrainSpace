@@ -1,4 +1,4 @@
-import { MAX_HANDWRITING, handwritingLength } from './handwriting'
+import { MAX_HANDWRITING, handwritingLength, type HandwritingStart } from './handwriting'
 import { CARD_TYPE_ID, PLUGIN_ID } from './plugins'
 import type { Rating } from './scheduler'
 
@@ -442,7 +442,8 @@ export const isAskable = (variant: Variant, settings: CardTypeSettings, offered:
 export function presentationFor(
   card: { id: number; reps: number; back: string; variants: Variant[] },
   settings: CardTypeSettings,
-  offered: ReadonlySet<string> = new Set()
+  offered: ReadonlySet<string> = new Set(),
+  start: HandwritingStart = card.reps === 0 ? 'new' : 'known'
 ): Presentation {
   if (!settings.on) return { type: 'basic' }
   const choices: Presentation[] = [{ type: 'basic' }]
@@ -452,8 +453,9 @@ export function presentationFor(
   const typed = settings.enabled.includes('typed')
   if (settings.typeAnyCard && typed && !card.variants.some((v) => v.type === 'typed'))
     choices.push({ type: 'typed', question: '', answer: plainText(card.back), index: null })
-  const first = card.reps === 0 ? choices.filter((c) => c.type === 'handwriting') : []
-  const from = first.length ? first : choices
+  const byHand = choices.filter((c) => c.type === 'handwriting')
+  const practised = start === 'known' ? choices.filter((c) => c.type !== 'basic') : byHand
+  const from = byHand.length ? practised : choices
   return from[Math.floor(unit(`${card.id}:${card.reps}`) * from.length)]
 }
 
@@ -717,7 +719,8 @@ export const VARIANT_WHEN = `Which type suits which knowledge (give a card only 
   definitions, symbols and their names, countries and capitals. Not for explanations or long backs.
 - handwriting: a character or short word of a script the learner is learning to write by hand (Chinese, Japanese,
   Korean, Arabic, …). Add it only when the learner wants to practise handwriting: a new card then starts with 23
-  repetitions, from tracing to writing from memory.
+  repetitions, from tracing to writing from memory, and is no longer asked as the plain card. The learner rates the
+  drawing; BrainSpace does not check it.
 Plain front/back stays best for explanations, reasons and long answers: leave those without types.`
 
 /** How the variant types are written; for AI in the app and the MCP card guide. */

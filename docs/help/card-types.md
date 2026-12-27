@@ -86,7 +86,8 @@ After the last one, your writing is shown on top of the template, and you rate y
 drawing, nor the order of the strokes.
 
 Later reviews ask for the character once, from memory. **Practise first** goes back to the steps. After **Again**, the next
-time starts at step 2.
+time starts at step 2. A card with this type is not asked as the plain card any more. If you add other types to it, they
+take turns with the writing; to practise reading the character too, add one of them, for example a typed answer.
 
 To add it, choose **Handwriting** under **Card types**. What to write is filled in when the card has a word in a script
 other than Latin. The question is the side of the card without that word; if both sides have it, write a question of your
