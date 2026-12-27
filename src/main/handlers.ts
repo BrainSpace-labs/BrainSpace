@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { DeckFileChoices, DeckFileInfo, DeckFileOptions, DeckFilePreview, DeckFileResult, ExportResult, GraphPositions, GraphRequest, GraphScope, ImportProgress, ImportResult, PrintResult, PrintTarget, VersionInfo } from '../shared/api'
-import { PLUGIN_WARNING, type InstallPreview, type InstallResult } from '../shared/plugins'
+import type { InstallPreview, InstallResult } from '../shared/plugins'
 import type { Store } from './db'
 import { deckFilePreview, EXTENSION, fileInfo, planImport, readDeckFile, writeDeckFile, type DeckFile } from './deckFile'
 import { DeckFileSession } from './deckFileSession'
@@ -25,6 +25,7 @@ import type { McpConfig } from '../shared/mcpTools'
 import { windowEvent } from './appEvents'
 import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
+import { installQuestion } from './pluginConfirm'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
 import { PluginRegistry } from './pluginRegistry'
@@ -124,12 +125,11 @@ function devCommit(): Promise<string | null> {
   )
 }
 
-export async function confirmPluginInstall({ name, version, author }: InstallPreview): Promise<boolean> {
+export async function confirmPluginInstall(preview: InstallPreview): Promise<boolean> {
   const { response } = await Utils.showMessageBox({
     type: 'warning',
     title: 'Install plug-in',
-    message: `Install ${name} ${version}${author ? ` by ${author}` : ''}?`,
-    detail: PLUGIN_WARNING,
+    ...installQuestion(preview),
     buttons: ['Install', 'Cancel'],
     defaultId: 1,
     cancelId: 1

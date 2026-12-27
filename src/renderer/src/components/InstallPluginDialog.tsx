@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, permissionLabel, PLUGIN_WARNING, runsInSandbox, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
+import { EXTENSION_POINTS, permissionLabel, PLUGIN_WARNING, runsOnlyInSandbox, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -28,7 +28,7 @@ export function InstallPluginDialog({
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
   const { installed, newPermissions, newFullAccess, newProgram, inPlace } = preview
-  const limited = !preview.hasUi && runsInSandbox(preview.api, preview.hasBackend, preview.permissions)
+  const limited = runsOnlyInSandbox(preview)
   const added = [...(newProgram ? ['Its script is an ordinary program'] : []), ...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => permissionLabel(p))]
 
   const cancel = (): void => {

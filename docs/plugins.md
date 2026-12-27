@@ -142,7 +142,8 @@ Installing is two steps (`plugin:stage`, `plugin:stageFolder` or `plugin:stageFr
    cancels, `plugin:discardStaged(token)` removes the staging folder.
 2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started. For a
    plug-in from the registry the main process first asks in a system dialog, because a plug-in's window module could call
-   `plugin:install` itself.
+   `plugin:install` itself. That dialog (`src/main/pluginConfirm.ts`) shows the plug-in's own text on one line and
+   shortened, and leaves out the warning in the same case as the confirmation.
 
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
 version aside first; if the new version fails its checks, the old one is put back and the user is told.

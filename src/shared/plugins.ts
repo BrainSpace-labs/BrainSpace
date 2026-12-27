@@ -131,6 +131,9 @@ export function runsInSandbox(api: number, hasScript: boolean, permissions: read
   return hasScript && api >= 2 && permissions.every(isEnforcedPermission)
 }
 
+export const runsOnlyInSandbox = ({ api, permissions, hasUi, hasBackend }: PluginAccess): boolean =>
+  !hasUi && runsInSandbox(api, hasBackend, permissions)
+
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
 export interface McpToolSpec {
   name: string
