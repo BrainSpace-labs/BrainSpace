@@ -1,4 +1,5 @@
 import { asPlugin } from './pluginEvents'
+import type { PluginFetches } from './pluginFetch'
 import type { Handlers } from './serviceHandlers'
 import type { PluginSettings } from './pluginStore'
 import { CARD_TYPE_SETTING } from '../shared/cardTypes'
@@ -96,6 +97,7 @@ export interface HostContext {
   changed: () => void
   /** Runs an exported handler of a plug-in this one requires; `from` is the caller. */
   callPlugin: (from: string, target: string, name: string, args: unknown[]) => Promise<unknown>
+  fetches?: PluginFetches
 }
 
 export type HostHandler = (name: string, args: unknown[]) => Promise<unknown>
@@ -103,6 +105,11 @@ export type HostHandler = (name: string, args: unknown[]) => Promise<unknown>
 function requirePermission(ctx: HostContext, call: string, needed: EnforcedPermission | null): void {
   if (ctx.api < 2 || needed === null || ctx.permissions.includes(needed)) return
   throw new Error(`The plug-in needs the permission “${needed}” in plugin.json to call ${call}`)
+}
+
+function fetchesOf(ctx: HostContext): PluginFetches {
+  if (!ctx.fetches) throw new Error('A plug-in cannot connect to the internet while BrainSpace checks it')
+  return ctx.fetches
 }
 
 export function hostHandler(id: string, ctx: HostContext): HostHandler {
@@ -134,6 +141,13 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
       case 'mcp':
         requirePermission(ctx, 'mcp', 'mcp')
         return ctx.mcp(id)
+      case 'fetch.open':
+        return fetchesOf(ctx).open(args[0])
+      case 'fetch.read':
+        return fetchesOf(ctx).read(args[0])
+      case 'fetch.cancel':
+        fetchesOf(ctx).cancel(args[0])
+        return null
       case 'changed':
         ctx.changed()
         return null

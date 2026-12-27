@@ -31,6 +31,7 @@ import type { Hooks } from './hooks'
 import { announceTo } from './pluginEvents'
 import { runPluginChecks, type CheckOptions } from './pluginChecks'
 import { ProcessHooks, type HookTarget, type HookTimeouts } from './pluginHooks'
+import { PluginFetches } from './pluginFetch'
 import { hostHandler, type McpEndpoint } from './pluginHostApi'
 import { contentHash, readManifest, stageArchive, stageFolder, type StagedPlugin } from './pluginInstall'
 import { PluginSettings, PluginStateFile, type PluginAgreement, type StoredPlugin } from './pluginStore'
@@ -829,6 +830,7 @@ export class PluginManager implements Hooks {
   private spawn(plugin: InstalledPlugin): PluginProcess {
     const { id, keepAlive } = plugin.manifest
     const entry = this.entries.get(id)!
+    const fetches = new PluginFetches(plugin.manifest.permissions)
     const host = hostHandler(id, {
       api: plugin.manifest.api,
       permissions: plugin.manifest.permissions,
@@ -837,7 +839,8 @@ export class PluginManager implements Hooks {
       mediaDir: this.o.mediaDir,
       mcp: (pluginId) => (entry.live ? this.o.mcpEndpoint(pluginId) : null),
       changed: () => this.o.emit('data:changed'),
-      callPlugin: (from, target, name, args) => this.callBetween(from, target, name, args)
+      callPlugin: (from, target, name, args) => this.callBetween(from, target, name, args),
+      fetches
     })
     return new PluginProcess(plugin, {
       runtime: this.o.runtime,
@@ -848,7 +851,8 @@ export class PluginManager implements Hooks {
       onHost: host,
       mayStart: () => this.stillAgreed(entry),
       onEvent: (name, payload) => this.o.emit(PLUGIN_EVENTS.message, { id, name, payload }),
-      onEnded: (message) => this.strike(entry, message)
+      onEnded: (message) => this.strike(entry, message),
+      onGone: () => fetches.stop()
     })
   }
 

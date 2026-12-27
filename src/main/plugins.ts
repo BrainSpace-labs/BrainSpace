@@ -120,6 +120,7 @@ export interface PluginProcessOptions {
   onEvent?: (name: string, payload: unknown) => void
   /** The process ended without being stopped, e.g. crashed; with why. */
   onEnded?: (reason: string) => void
+  onGone?: () => void
   mayStart?: (plugin: InstalledPlugin) => boolean
 }
 
@@ -204,10 +205,15 @@ export class PluginProcess {
     this.stops++
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
+    this.release()?.kill()
+    this.failAll(new Error(`${this.plugin.manifest.name} was stopped`))
+  }
+
+  private release(): ChildProcess | null {
     const child = this.child
     this.child = null
-    child?.kill()
-    this.failAll(new Error(`${this.plugin.manifest.name} was stopped`))
+    if (child) this.o.onGone?.()
+    return child
   }
 
   private request(message: Record<string, unknown>, onProgress?: (progress: Progress) => void, timeoutMs?: number): Promise<unknown> {
@@ -279,13 +285,13 @@ export class PluginProcess {
     })
     this.child = child
     this.stderr = []
-    readLines(child.stdout, (line) => this.receive(line))
+    readLines(child.stdout, (line) => this.receive(child, line))
     createInterface({ input: child.stderr }).on('line', (line) => {
       this.stderr = [...this.stderr, line].slice(-STDERR_LINES)
     })
     const ended = (reason: string): void => {
       if (this.child !== child) return
-      this.child = null
+      this.release()
       const detail = this.stderr.length ? `: ${this.stderr.join(' / ')}` : ''
       const message = `${this.plugin.manifest.name} ${reason}${detail}`
       const hung = this.probing !== null
@@ -299,7 +305,7 @@ export class PluginProcess {
     return child
   }
 
-  private receive(line: string): void {
+  private receive(child: ChildProcess, line: string): void {
     let message: { id?: unknown; progress?: Progress; result?: unknown; error?: unknown; host?: unknown; args?: unknown; event?: unknown; payload?: unknown }
     try {
       message = JSON.parse(line) as typeof message
@@ -308,7 +314,7 @@ export class PluginProcess {
     }
     if (!message || typeof message !== 'object') return
     if (isText(message.event)) return this.tell(message.event, message.payload)
-    if (isText(message.host) && typeof message.id === 'number') return void this.answerHost(message.id, message.host, Array.isArray(message.args) ? message.args : [])
+    if (isText(message.host) && typeof message.id === 'number') return void this.answerHost(child, message.id, message.host, Array.isArray(message.args) ? message.args : [])
     const p = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
     if (!p) return
     if (message.progress) {
@@ -333,7 +339,8 @@ export class PluginProcess {
     }
   }
 
-  private async answerHost(id: number, name: string, args: unknown[]): Promise<void> {
+  private async answerHost(child: ChildProcess, id: number, name: string, args: unknown[]): Promise<void> {
+    if (this.child !== child && name.startsWith('fetch.')) return
     let reply: Record<string, unknown>
     try {
       if (!this.o.onHost) throw new Error('The app does not answer plug-ins here')
@@ -342,7 +349,7 @@ export class PluginProcess {
       reply = { reply: id, error: e instanceof Error ? e.message : String(e) }
     }
     // the plug-in may have ended while the app was working on its question
-    this.child?.stdin?.write(toLine(reply))
+    if (this.child === child) child.stdin!.write(toLine(reply))
   }
 
   private idleLater(): void {
@@ -353,9 +360,7 @@ export class PluginProcess {
   }
 
   private restartLater(): void {
-    const child = this.child
-    this.child = null
-    child?.kill()
+    this.release()?.kill()
     this.failAll(new PluginTimeout(`${this.plugin.manifest.name} did not answer in time`))
   }
 
