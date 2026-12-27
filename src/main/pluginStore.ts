@@ -1,6 +1,7 @@
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Permission, PluginCheck } from '../shared/plugins'
+import { isBlockList, type BlockedPlugin } from '../shared/pluginBlockList'
 import type { SecretStore } from './secrets'
 
 // What the app remembers about plug-ins, apart from their code: the user's switch and the latest check in
@@ -23,10 +24,16 @@ export interface StoredPlugin {
   agreed?: PluginAgreement
 }
 
+export interface BlockList {
+  checkedAt: number
+  blocked: BlockedPlugin[]
+}
+
 export interface StoredPluginState {
   plugins: Record<string, StoredPlugin>
   /** Plug-ins being loaded right now. One still here at the next start crashed the app while loading. */
   loading: string[]
+  blockList?: BlockList
   developerMode: boolean
   agreementRequired: boolean
 }
@@ -49,7 +56,8 @@ export class PluginStateFile {
         plugins: raw.plugins && typeof raw.plugins === 'object' ? raw.plugins : {},
         loading: Array.isArray(raw.loading) ? raw.loading.filter((id): id is string => typeof id === 'string') : [],
         developerMode: raw.developerMode === true,
-        agreementRequired: raw.agreementRequired === true || !raw.plugins
+        agreementRequired: raw.agreementRequired === true || !raw.plugins,
+        ...(isBlockList(raw.blockList?.blocked) ? { blockList: raw.blockList } : {})
       }
     } catch {
       // missing or unreadable: as if no plug-in was ever set up
@@ -63,6 +71,15 @@ export class PluginStateFile {
     const temp = `${this.file}.tmp`
     writeFileSync(temp, JSON.stringify(this.state, null, 2))
     renameSync(temp, this.file)
+  }
+
+  get blockList(): BlockList {
+    return this.state.blockList ?? { checkedAt: 0, blocked: [] }
+  }
+
+  setBlockList(blockList: BlockList): void {
+    this.state.blockList = blockList
+    this.write()
   }
 
   get(id: string): StoredPlugin | undefined {
