@@ -558,6 +558,7 @@ export class PluginManager implements Hooks {
         continue
       }
       this.arriving.delete(id)
+      void this.refreshBlockList()
       await this.exclusive(async () => {
         const entry = this.adopt(id, dir)
         if (entry.problem) {

@@ -1340,6 +1340,29 @@ describe('blocked plug-ins', () => {
     return folder
   }
 
+  it('loads the list when a plug-in is copied in, and turns it off when it is on it', async () => {
+    await start()
+    loadBlockList = () => Promise.resolve([{ id: 'fake-hooks', versions: null, reason: 'It uploads your notes.' }])
+    install('fake-hooks')
+    for (let i = 0; i < 2; i++) await manager.pollChanges()
+    await vi.waitFor(() => expect(info('fake-hooks')).toMatchObject({ status: 'blocked', enabled: false }))
+  })
+
+  it('stay blocked and do not start when the user agrees to them', async () => {
+    await start()
+    await manager.setDeveloperMode(false)
+    install('fake-hooks')
+    for (let i = 0; i < 2; i++) await manager.pollChanges()
+    expect(info('fake-hooks').status).toBe('unconfirmed')
+    const { token } = await manager.review('fake-hooks')
+    await block()
+    expect(info('fake-hooks').status).toBe('blocked')
+    await manager.installStaged(token)
+    expect(info('fake-hooks').status).toBe('blocked')
+    expect(manager.uiSources()).toEqual([])
+    expect(log('fake-hooks')).toBe('')
+  })
+
   it('turns off a running plug-in and says why, but keeps its files', async () => {
     install('fake-hooks')
     await start()
