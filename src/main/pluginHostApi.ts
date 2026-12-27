@@ -120,6 +120,7 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         const result = await asPlugin(id, () => (handler as (...a: unknown[]) => unknown)(...rest))
         if (UNDOABLE_CHANNELS.has(channel)) ownUndoTokens.add(result)
         if (NOTE_WRITES.has(channel)) ctx.changed()
+        if (channel === 'cards:addVariants' && ctx.api >= 2 && !ctx.permissions.includes('cards.read')) return result && []
         return channel === 'settings:get' ? readableSettings(result as Record<string, unknown>) : result
       }
       case 'settings.all':

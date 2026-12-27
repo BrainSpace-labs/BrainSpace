@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { appTooOld } from '../../shared/plugins'
 import { decodeVector, encodeVector, findPlugins, parseManifest, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
+import { copyFixture } from './pluginFixtures'
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'plugins', 'fake-embeddings')
 
@@ -489,6 +490,59 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     expect(seen.BRAINSPACE_TEST_KEPT).toBe('kept')
     expect(seen.PATH).toBe(process.env.PATH)
     for (const name of Object.keys(secrets)) expect(seen).not.toHaveProperty(name)
+  })
+})
+
+describe('text with line separators', () => {
+  const separators = [
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029']
+  ]
+  const echoing = (options: ConstructorParameters<typeof PluginProcess>[1] = {}): PluginProcess => {
+    copyFixture('echoes-text', dir)
+    const plugin = findPlugins(dir).plugins.find((p) => p.manifest.id === 'echoes-text')!
+    const p = new PluginProcess(plugin, { timeoutMs: 3000, ...options })
+    processes.push(p)
+    return p
+  }
+
+  it.each(separators)('passes %s in a request and its answer', async (_, separator) => {
+    const text = `one${separator}two`
+    expect(await echoing().call('echo', [text])).toBe(text)
+  })
+
+  it.each(separators)('passes %s in an error', async (_, separator) => {
+    const text = `one${separator}two`
+    await expect(echoing().call('fail', [text])).rejects.toThrow(text)
+  })
+
+  it.each(separators)('passes %s in a call to the app and its answer', async (_, separator) => {
+    const text = `one${separator}two`
+    const asked: unknown[] = []
+    const p = echoing({
+      onHost: (_name, args) => {
+        asked.push(...args)
+        return args[0]
+      }
+    })
+    expect(await p.call('askApp', [text])).toBe(text)
+    expect(asked).toEqual([text])
+  })
+
+  it.each(separators)('passes %s in an event', async (_, separator) => {
+    const text = `one${separator}two`
+    const told: unknown[] = []
+    await echoing({ onEvent: (name, payload) => told.push([name, payload]) }).call('tellApp', [text])
+    expect(told).toEqual([['said', { text }]])
+  })
+
+  it('passes them in a message that arrives in several pieces', async () => {
+    const text = 'a\u2028\u2029\n'.repeat(100_000)
+    expect((await echoing().call('echo', [text])) === text).toBe(true)
+  })
+
+  it('reads a last answer that has no line end', async () => {
+    expect(await echoing().call('answerWithoutLineEnd')).toBe('last words')
   })
 })
 

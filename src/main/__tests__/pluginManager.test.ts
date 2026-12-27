@@ -11,7 +11,7 @@ import { packFolder } from '../pluginInstall'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
-import { backendModule, copyFixture } from './pluginFixtures'
+import { backendModule, copyFixture, turnOnDeveloperMode } from './pluginFixtures'
 
 let root: string
 let store: Store
@@ -47,6 +47,7 @@ beforeEach(() => {
   events = []
   appVersion = '1.0.0'
   revoked = []
+  turnOnDeveloperMode(dataDir())
   manager = create()
 })
 afterEach(() => {

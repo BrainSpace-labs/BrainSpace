@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
+import type { Readable } from 'node:stream'
 import { parseManifest, runsInSandbox, type PluginManifest } from '../shared/plugins'
 import { HELLO } from '../shared/pluginBackend'
 
@@ -49,6 +50,22 @@ const SANDBOX_VARIABLES = /^(SystemRoot|windir|TZ)$/i
 
 const sandboxEnvironment = (env: Record<string, string | undefined>): Record<string, string | undefined> =>
   Object.fromEntries(Object.entries(env).filter(([name]) => SANDBOX_VARIABLES.test(name)))
+
+const toLine = (message: unknown): string => JSON.stringify(message).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029') + '\n'
+
+function readLines(input: Readable, onLine: (line: string) => void): void {
+  let unfinished = ''
+  input.setEncoding('utf8')
+  input.on('data', (chunk: string) => {
+    const [first, ...others] = chunk.split('\n')
+    const lines = [unfinished + first, ...others]
+    unfinished = lines.pop()!
+    lines.forEach(onLine)
+  })
+  input.on('end', () => {
+    if (unfinished) onLine(unfinished)
+  })
+}
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
@@ -103,6 +120,7 @@ export interface PluginProcessOptions {
   onEvent?: (name: string, payload: unknown) => void
   /** The process ended without being stopped, e.g. crashed; with why. */
   onEnded?: (reason: string) => void
+  mayStart?: (plugin: InstalledPlugin) => boolean
 }
 
 export interface CallOptions {
@@ -179,7 +197,7 @@ export class PluginProcess {
 
   /** Starts the process if it is not running, e.g. to check that it starts. */
   ensureStarted(): void {
-    this.start()
+    if (this.mayStart()) this.start()
   }
 
   stop(): void {
@@ -200,6 +218,7 @@ export class PluginProcess {
         return this.request(message, onProgress, timeoutMs)
       })
     }
+    if (!this.mayStart()) return Promise.reject(new Error(`${this.plugin.manifest.name} was changed outside BrainSpace and does not run until you agree to it`))
     const child = this.start()
     const id = ++this.lastId
     if (this.idleTimer) clearTimeout(this.idleTimer)
@@ -207,7 +226,7 @@ export class PluginProcess {
       const ms = timeoutMs ?? this.o.timeoutMs
       const timer = this.timeout(id, ms)
       this.pending.set(id, { resolve, reject, onProgress, timer, timeoutMs: ms })
-      child.stdin!.write(JSON.stringify({ id, ...message }) + '\n')
+      child.stdin!.write(toLine({ id, ...message }))
     })
   }
 
@@ -241,7 +260,11 @@ export class PluginProcess {
       }
       this.pending.set(id, { resolve: settle, reject: settle, timer, timeoutMs: PING_MS, probe: true })
     })
-    child.stdin!.write(JSON.stringify({ id, op: 'call', name: HELLO, args: [] }) + '\n')
+    child.stdin!.write(toLine({ id, op: 'call', name: HELLO, args: [] }))
+  }
+
+  private mayStart(): boolean {
+    return this.child !== null || this.o.mayStart?.(this.plugin) !== false
   }
 
   private start(): ChildProcess {
@@ -256,7 +279,7 @@ export class PluginProcess {
     })
     this.child = child
     this.stderr = []
-    createInterface({ input: child.stdout }).on('line', (line) => this.receive(line))
+    readLines(child.stdout, (line) => this.receive(line))
     createInterface({ input: child.stderr }).on('line', (line) => {
       this.stderr = [...this.stderr, line].slice(-STDERR_LINES)
     })
@@ -319,7 +342,7 @@ export class PluginProcess {
       reply = { reply: id, error: e instanceof Error ? e.message : String(e) }
     }
     // the plug-in may have ended while the app was working on its question
-    this.child?.stdin?.write(JSON.stringify(reply) + '\n')
+    this.child?.stdin?.write(toLine(reply))
   }
 
   private idleLater(): void {
