@@ -10,6 +10,7 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
+  type PluginAccess,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -18,6 +19,7 @@ import {
   type PluginUiSource,
   appTooOld,
   grantedPermissions,
+  hasFullAccess,
   parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
@@ -947,7 +949,8 @@ export class PluginManager implements Hooks {
 
   private previewOf(token: string, manifest: PluginManifest): InstallPreview {
     const current = this.entries.get(manifest.id)?.plugin?.manifest
-    const before = current ? grantedPermissions(current.api, current.permissions) : []
+    const accessOf = ({ api, permissions, main, ui }: PluginManifest): PluginAccess => ({ api, permissions, hasBackend: !!main, hasUi: !!ui })
+    const before = current ? grantedPermissions(accessOf(current)) : []
     return {
       token,
       id: manifest.id,
@@ -961,7 +964,8 @@ export class PluginManager implements Hooks {
       hasBackend: !!manifest.main,
       hasUi: !!manifest.ui,
       installed: current ? { version: current.version, permissions: current.permissions } : null,
-      newPermissions: manifest.permissions.filter((p) => !before.includes(p))
+      newPermissions: manifest.permissions.filter((p) => !before.includes(p)),
+      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(accessOf(current)))
     }
   }
 

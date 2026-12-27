@@ -76,8 +76,16 @@ const GUEST_SETUP = `((write, log, listen, schedule, cancel) => {
   }
 })`
 
+function tryToSay(reason: string): void {
+  try {
+    writeSync(2, `${reason}\n`)
+  } catch {
+    return
+  }
+}
+
 function endProcess(reason: string): never {
-  writeSync(2, `${reason.replace(/\s*\n\s*/g, ' ').slice(0, MAX_REASON)}\n`)
+  tryToSay(reason.replace(/\s*\n\s*/g, ' ').slice(0, MAX_REASON))
   process.exit(1)
 }
 
@@ -86,7 +94,7 @@ function endLongTurns(turns: Int32Array): void {
   for (;;) {
     const turn = Atomics.load(turns, 0)
     if (Atomics.wait(turns, 0, turn, running(turn) ? TURN_SECONDS * 1000 : Infinity) !== 'timed-out') continue
-    writeSync(2, `Its script worked for more than ${TURN_SECONDS} seconds without a pause\n`)
+    tryToSay(`Its script worked for more than ${TURN_SECONDS} seconds without a pause`)
     process.kill(process.pid, 'SIGKILL')
   }
 }

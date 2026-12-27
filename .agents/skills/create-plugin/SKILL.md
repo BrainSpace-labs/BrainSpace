@@ -22,10 +22,12 @@ From the user's request decide, and say in a few lines before writing code:
   (`themes`) and backgrounds for spaces (`spaceBackgrounds`): they are data in `plugin.json` (sections 1.12 and 1.16).
 - **`extends`**: only the points it really uses. A window module that registers an undeclared point fails to load; a
   declared script point without a handler fails the process check.
-- **`permissions`**: every one of `cards`, `network`, `files`, `programs` the plug-in uses. They are shown to the user
-  before install, so do not leave one out. With `api: 2` they are `cards.*`, `notes.*`, `mcp`, `net:<host>`, `network`,
-  `files` and `programs` (section 4.2), and a script that declares none of the last three runs in a sandbox without
-  files, network, programs, `Buffer` or `process.env` (section 4.5).
+- **`permissions`** (with `api: 2`): only what the plug-in uses of `cards.read`, `cards.write`, `cards.delete`,
+  `notes.read`, `notes.write` and `mcp`, which the app checks for the script's calls (section 4.5 names the one each
+  channel needs), `net:<host>` for each web host it reaches with `fetch.open`, and every one of `network`, `files`,
+  `programs` it uses. A script that declares none of these last three runs in a sandbox without files, network, programs,
+  `Buffer` or `process.env` (section 4.5), so leave them out unless the script needs them. They are shown to the user
+  before install.
 - If the request needs something listed in section 3 of `docs/plugins.md` (for example deleting or renaming notes,
   being told about sync or undo, changing a card's difficulty), say so and propose what is possible instead. Do not change the app's plug-in host unless the
   user asks for that.
@@ -36,7 +38,7 @@ Ask the user only if the purpose is unclear; otherwise choose sensible defaults 
 
 ```
 plugins/<id>/
-  plugin.json        # api: 1; main: "main.mjs"; ui: "ui.js"; styles: "ui.css" only if there is CSS
+  plugin.json        # api: 2; main: "main.mjs"; ui: "ui.js"; styles: "ui.css" only if there is CSS
   build.mjs          # buildPlugin({ id, dir, backend?, ui?, copy? }) + cliOptions(), export a build<Name>() like plugins/dialog/build.mjs
   build.test.mjs     # adapted from plugins/dialog/build.test.mjs
   README.md          # what it does, what it needs, what it reads/writes/runs/sends, build and install, parts

@@ -59,7 +59,7 @@ export const PERMISSIONS = {
   'cards.delete': 'Delete your decks and cards',
   'notes.read': 'Read your notes',
   'notes.write': 'Write your notes, and create notes and folders',
-  mcp: 'Use BrainSpace’s tools through its internal MCP server',
+  mcp: 'Read, change and delete your data with BrainSpace’s tools (its internal MCP server)',
   cards: 'Says it reads and changes your decks and cards, and may read notes and write over their text',
   network: 'Says it connects to the internet',
   files: 'Says it reads and writes files on this computer',
@@ -98,8 +98,18 @@ export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
   2: [...ENFORCED_PERMISSIONS, 'network', 'files', 'programs']
 }
 
-export function grantedPermissions(api: number, permissions: readonly Permission[]): Permission[] {
-  return api === 1 ? [...ENFORCED_PERMISSIONS, ...permissions] : [...permissions]
+export interface PluginAccess {
+  api: number
+  permissions: readonly Permission[]
+  hasUi: boolean
+  hasBackend: boolean
+}
+
+export const hasFullAccess = ({ api, hasUi, hasBackend }: Omit<PluginAccess, 'permissions'>): boolean => hasUi || (api < 2 && hasBackend)
+
+export function grantedPermissions(plugin: PluginAccess): Permission[] {
+  if (plugin.api < 2 && hasFullAccess(plugin)) return [...ENFORCED_PERMISSIONS, ...plugin.permissions]
+  return plugin.permissions.filter((permission) => plugin.hasBackend || !isEnforcedPermission(permission))
 }
 
 export function runsInSandbox(api: number, hasScript: boolean, permissions: readonly Permission[]): boolean {
@@ -715,4 +725,5 @@ export interface InstallPreview {
   installed: { version: string; permissions: Permission[] } | null
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
+  newFullAccess: boolean
 }

@@ -134,10 +134,11 @@ Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:in
    author, description, a warning that a plug-in is a program that can do anything the user can do and should only be
    installed from someone they trust (left out when the plug-in is only a script in the sandbox), what it hooks into,
    what it can do in BrainSpace (its enforced permissions, 4.2), what it **declares** that it does on the computer (not
-   checked), and that BrainSpace has not checked it. For an update, the permissions the new version has and the old one
-   did not are shown as newly declared. An api 1 version counts as having all the enforced permissions, since it has
-   full access to the app's data, so an update from api 1 to api 2 does not list them as new. Nothing of the plug-in has
-   run at this point. If the user cancels, `plugin:discardStaged(token)` removes the staging folder.
+   checked), and that BrainSpace has not checked it. For an update, what the new version can do and the old one could
+   not is shown as new: its permissions, and full access to the app's data when it gains a window module or a script
+   that is not checked. An api 1 version with a script or a window module counts as having all the enforced permissions,
+   so an update from there to api 2 does not list them. Nothing of the plug-in has run at this point. If the user
+   cancels, `plugin:discardStaged(token)` removes the staging folder.
 2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
 
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
@@ -497,7 +498,10 @@ trust. These are the facts behind that sentence.
   or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
   with `_` are secrets, an API key for example. They are kept in the system's keychain (the Keychain on macOS, the
   Credential Manager on Windows, the Secret Service on Linux), service `BrainSpace plug-ins`, name `<id>/<key>`, and the
-  file only lists their names under `$keychain`. **When the keychain cannot keep a secret (locked, no Secret Service,
+  file only lists their names under `$keychain`. On macOS the app reads and writes them with the system's
+  `/usr/bin/security` under the service `BrainSpace plug-ins 2`: an app signed ad hoc is another program to the keychain
+  after every build, and macOS would ask for the password each time. Entries under the old name are moved when they are
+  first read. macOS then no longer asks when another program of the same user reads them with that tool. **When the keychain cannot keep a secret (locked, no Secret Service,
   no answer within a minute), `settings.set` fails with an error and nothing is stored**: a secret is never written to
   the file instead. A secret an older version left in the file stays there, and is still given to the plug-in, until the
   plug-in reads its settings and the app has moved it to the keychain and read it back; if that fails it is tried
@@ -593,9 +597,10 @@ when the app changes; keep such use small and in one place.
 
 **Permissions by api.** An `api: 2` plug-in declares any of `cards.read` (read decks and cards), `cards.write` (change
 them), `cards.delete` (delete decks and cards), `notes.read`, `notes.write` (write notes, and create notes and folders)
-and `mcp` (use the MCP server). BrainSpace checks each of them on the calls of the script to the app (4.5). It also
-accepts `network`, `files` and `programs`. They are not checked one by one: a script that declares any of them runs as
-an ordinary program, and a script that declares none runs in the sandbox (section 2).
+and `mcp` (use the MCP server, whose tools can read, change and delete the user's data). BrainSpace checks each of them
+on the calls of the script to the app (4.5). It also accepts `network`, `files` and `programs`. They are not checked one
+by one: a script that declares any of them runs as an ordinary program, and a script that declares none runs in the
+sandbox (section 2).
 
 `net:<host>`, such as `net:api.example.com`, lets the script ask the app for HTTPS requests to that host (`fetch.open`
 in 4.5) and keeps it in the sandbox. Declare one for each host, also for those a request is redirected to. The user sees
@@ -839,6 +844,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     `undo:change`; `cards.delete` for `decks:delete` and `cards:delete`; `notes.read` for the notes read channels;
     `notes.write` for `notes:write`, `notes:createNote` and `notes:createFolder`. `settings:get` needs none. A call
     without its permission fails with an error that names it. The host call `mcp` needs `mcp`.
+    From api 2, `undo:change` takes only the tokens the script's own calls returned since the plug-in was loaded.
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
@@ -901,6 +907,9 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     or `process.env`, so bring your own code to decode the base64 of an import, for example.
   - `main` must be one JavaScript file. Every other `import` is refused, also of the plug-in's own files, with a message
     that names the module; `plugins/lib/build.mjs` bundles everything into one file.
+  - A promise that fails with nobody handling it is not reported, unlike outside the sandbox: a request that waits for
+    it only fails with "did not answer in time". Handle the errors of async code you do not `await`, for example in a
+    `setTimeout`.
   - It may use 64 MB of memory, work for 2 seconds without a pause (`await` a `setTimeout` between the parts of longer
     work; awaiting something that is already there is not a pause), send the app 16 MB and 10,000 messages a second, and
     have 1,000 timers at a time. One timer too many throws an error. Going over one of the other limits ends the
