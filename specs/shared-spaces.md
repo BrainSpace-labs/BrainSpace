@@ -110,10 +110,14 @@ presence (`{ "here": true }`, sealed as today) at once and every 30 seconds; a m
 - The window tells which shared spaces it shows (`sharedSpaces:open`), also from **Only for me** and beside another page,
   and that none is open once it has been hidden for a minute. The server pushes updates of these spaces only.
 - An opened space is read at once. The others are read when the app starts. Changes made here are always sent.
-- With the socket (server feature `socket`) nothing is asked regularly, except once an hour. What the server tells of is
+- With the socket (server feature `socket`) nothing is asked regularly, except that everything is read again once an hour,
+  counted from the last time everything was read. What the server tells of is
   synced after 50 ms. While a space is open, changed cards are looked for twice a second and its folder is watched.
 - The members are read again only when the server says that they changed.
-- An older server, or an app whose window never told (mobile), works as before.
+- The app numbers each list of open spaces it sends, and waits for the answer with that number before it reads them. An
+  upload names the app's socket (`X-Socket`), so only that connection is not told of it.
+- Without the socket (an older server, or a proxy that blocks it) every space is asked for with each sync, also the closed
+  ones. An app whose window never told (mobile) follows all of its spaces.
 
 ## Activity
 
@@ -165,6 +169,7 @@ The sidebar shows it next to the state of the sync.
 - [ ] Files, notes, PDFs with their highlights, decks, cards with images, the page and nested spaces reach every member.
 - [ ] Each member's progress stays theirs, also after others edit, move or delete cards.
 - [ ] **Private** is shown as **Only for me**; items move between it and the space from their menu.
+- [ ] A widget or a group that is **Only for me** never reaches the shared document, and keeps its place for its owner.
 - [ ] The space shows its members, and who is here now. The sidebar and **All spaces** mark shared spaces.
 - [ ] Roles, removing, leaving, a rekey after removing and an unreachable server follow the rules above.
 - [ ] `docs/help/shared-spaces.md` says step by step what to enter where, for whoever runs the server, whoever shares and

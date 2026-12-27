@@ -6,7 +6,7 @@ import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
-import { PLUGIN_EVENTS } from '../shared/plugins'
+import { PLUGIN_EVENTS, type OfferedPluginBlock } from '../shared/plugins'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import type { ExternalChange } from '../shared/api'
@@ -39,6 +39,7 @@ import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
 import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
+import { joinLinkOf } from '../shared/sharedSpaces'
 import { EmbeddingCache } from './embeddings'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
@@ -104,7 +105,8 @@ const plugins = new PluginManager({
     emit(name, payload)
     if (name === PLUGIN_EVENTS.changed) refreshMenu()
   },
-  mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
+  mcpEndpoint: (pluginId: string): Promise<McpEndpoint | null> => internalMcp.endpoint(pluginId),
+  revokeMcp: (pluginId: string) => internalMcp.revoke(pluginId),
   runtime: process.execPath,
   secrets: systemSecrets('BrainSpace plug-ins'),
   appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
@@ -138,7 +140,7 @@ const onMcpChange = (change: ExternalChange): void => {
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
 // what the window tells of the blocks that plug-ins offer for a space, for the MCP tool that lists them
-let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
+let pluginBlocks: OfferedPluginBlock[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
@@ -200,6 +202,7 @@ const sync = new SyncController({
     }
   },
   openExternal: (url) => void Utils.openExternal(url),
+  showApp: () => win?.activate(),
   // a readable name for this device in the server's list of sign-ins
   deviceName: () => hostname() || platform()
 })
@@ -207,7 +210,14 @@ const sync = new SyncController({
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
 let openedFile: string | null = null
+let openedLink: string | null = null
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
+  const link = joinLinkOf(e.data.url)
+  if (link) {
+    openedLink = link
+    emit('sharedSpaces:linkOpened')
+    return
+  }
   const url = new URL(e.data.url)
   if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
@@ -217,6 +227,11 @@ const takeOpenedFile = (): string | null => {
   const path = openedFile
   openedFile = null
   return path
+}
+const takeOpenedLink = (): string | null => {
+  const link = openedLink
+  openedLink = null
+  return link
 }
 
 // TODO(remove after v0.4): with Service.foldersFromSubdecks. How far the move from subdecks to folders is, for a
@@ -255,9 +270,9 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, takeOpenedLink, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...appleCalendarHandlers(service),
-  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined) }),
+  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined), annotated: () => sync.libraryTouched() }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -351,7 +366,15 @@ handlers['app:currentView'] = (view: typeof currentView) => {
   currentView = view && typeof view.kind === 'string' ? { kind: view.kind, ...(typeof view.deckId === 'number' || view.deckId === null ? { deckId: view.deckId } : {}), ...(typeof view.path === 'string' ? { path: view.path } : {}) } : null
 }
 handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
-  pluginBlocks = Array.isArray(list) ? list.map((b) => ({ pluginId: String(b.pluginId), id: String(b.id), title: String(b.title) })) : []
+  pluginBlocks = Array.isArray(list)
+    ? list.map((b) => ({
+        pluginId: String(b.pluginId),
+        pluginName: String(b.pluginName),
+        id: String(b.id),
+        title: String(b.title),
+        ...(typeof b.description === 'string' && { description: b.description })
+      }))
+    : []
 }
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {

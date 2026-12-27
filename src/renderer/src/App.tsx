@@ -1,4 +1,6 @@
+import { createPortal } from 'react-dom'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { OfferedPluginBlock } from '../../shared/plugins'
 import type { CardRecord, DeckFilePreview, DeckInfo, ExternalChange, FolderOptions, ImportResult, MenuCommand } from '../../shared/api'
 import { useAppearance } from './appearance'
 import { reloadSettings, useSetting } from './settings'
@@ -59,7 +61,7 @@ import { notesChangedElsewhere } from './noteSession'
 import { runMenuItem, shortcutsOf } from './plugins/menuItems'
 import { usePlugins } from './plugins/info'
 import { isPdfPath, pdfName } from '../../shared/pdfs'
-import { onOpenPdfReference } from './pdfSession'
+import { onOpenPdfReference, pdfsChanged } from './pdfSession'
 import { movePdfStudyPrefs } from './pdfStudyPrefs'
 import { moveRememberedPlaces, useRememberedPlace } from './spaceResume'
 import { splitAfterMove, type OpenPane } from './splitView'
@@ -68,6 +70,7 @@ import { Spinner } from './components/shadcn/spinner'
 import { errorMessage, tellPlugins, type Notify } from './util'
 import { useContributions } from './plugins/registry'
 import { PluginHostProvider, toPluginHost, type HostBase } from './plugins/host'
+import { finishSpaceSetups, type SpaceSetupValues } from './plugins/spaceSetup'
 import { hostView } from './plugins/view'
 import { startPluginLoader } from './plugins/loader'
 import { PluginNotices } from './plugins/PluginNotices'
@@ -161,9 +164,14 @@ export function App() {
   const shownFavorites = favorites.filter((path) => spaceFolders.has(path))
   // all spaces in the menu bar's Spaces menu, the favorites marked
   // the plug-in blocks a space can show, for an assistant that asks through MCP
-  const blocksKey = JSON.stringify(usePluginBlocks())
+  const plugins = usePlugins()
+  const blocksKey = JSON.stringify(
+    usePluginBlocks().map(
+      ({ pluginId, id, title, description }): OfferedPluginBlock => ({ pluginId, pluginName: plugins.find((p) => p.id === pluginId)?.name ?? pluginId, id, title, description })
+    )
+  )
   useEffect(() => {
-    void window.api.setPluginBlocks(JSON.parse(blocksKey) as { pluginId: string; id: string; title: string }[]).catch(() => {})
+    void window.api.setPluginBlocks(JSON.parse(blocksKey) as OfferedPluginBlock[]).catch(() => {})
   }, [blocksKey])
   const menuSpaces = JSON.stringify([...spaceFolders].sort().map((path) => [path, shownFavorites.includes(path)]))
   useEffect(() => {
@@ -326,16 +334,18 @@ export function App() {
   // an AI assistant changed cards through MCP, or a plug-in changed notes: show it (a burst of changes reloads once)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    let waiting = { cards: false, tree: false, written: false }
+    let waiting: { cards: boolean; tree: boolean; written: string[] } = { cards: false, tree: false, written: [] }
     const off = window.api.onDataChanged((change = EVERYTHING) => {
       clearTimeout(timer)
       if (change.settings) void reloadSettings()
-      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: waiting.written || change.written.length > 0 }
+      waiting = { cards: waiting.cards || change.cards || change.settings, tree: waiting.tree || change.tree, written: [...waiting.written, ...change.written] }
       timer = setTimeout(() => {
         const { cards, tree, written } = waiting
-        waiting = { cards: false, tree: false, written: false }
+        waiting = { cards: false, tree: false, written: [] }
         if (cards) reload().catch(() => {})
-        if (tree || written) notesChangedElsewhere(!tree)
+        if (tree || written.length) notesChangedElsewhere(!tree)
+        const pdfs = written.filter(isPdfPath)
+        if (pdfs.length) pdfsChanged(pdfs)
       }, 300)
     })
     return () => {
@@ -503,9 +513,21 @@ export function App() {
     return window.api.onDeckFileOpened(open)
   }, [run, ankiImported, spaceImported])
 
+  const { join: joinShared } = shared
+  useEffect(() => {
+    const open = (): void => {
+      window.api.sharedSpaceTakeOpenedLink().then(
+        (link) => link && joinShared(link),
+        () => {}
+      )
+    }
+    open()
+    return window.api.onSharedSpaceLinkOpened(open)
+  }, [joinShared])
+
   // the menu items of plug-ins: chosen in the application menu (macOS, Windows), by their shortcut (Linux), or in the plug-in manager
   const pluginShortcuts = useRef<ReturnType<typeof shortcutsOf>>([])
-  pluginShortcuts.current = shortcutsOf(usePlugins())
+  pluginShortcuts.current = shortcutsOf(plugins)
   const runPluginItem = useRef<(pluginId: string, itemId: string) => void>(() => {})
   useEffect(() => window.api.onPluginMenuItem(({ pluginId, itemId }) => runPluginItem.current(pluginId, itemId)), [])
 
@@ -589,24 +611,30 @@ export function App() {
   }
 
   const openNote = (path: string, line?: number): void => go(line ? { page: 'note', path, line } : { page: 'note', path })
-  const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void =>
+  const [pdfRequest, setPdfRequest] = useState(0)
+  const openPdf = (path: string, pageNumber?: number, annotationId?: string | null): void => {
+    setPdfRequest((count) => count + 1)
     go({ page: 'pdf', path, ...(pageNumber ? { pageNumber } : {}), ...(annotationId ? { annotationId } : {}) })
+  }
   const openFolder = (path: string): void => go({ page: 'folder', path })
   const [spaceTarget, setSpaceTarget] = useState<SpaceTarget | null>(null)
   const designSpace = (parent = ''): void => setSpaceTarget({ kind: 'new', parent })
-  const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null): Promise<void> => {
+  const [madeSpace, setMadeSpace] = useState<{ path: string; setups: SpaceSetupValues } | null>(null)
+  const createSpace = async (place: SpacePlace, space: Space, limits: FolderOptions | null, setups: SpaceSetupValues): Promise<void> => {
     const path = place.kind === 'folder' ? place.path : await window.api.createNoteFolder(place.parent, place.name)
     if (place.kind === 'new') notesChanged()
     setSpaces((now) => ({ ...now, [path]: space }))
     setSpaceTarget(null)
     if (place.kind === 'new') openFolder(path)
-    if (!limits) return
-    try {
-      await window.api.setFolderOptions(path, limits)
-      await reload()
-    } catch (e) {
-      notify(errorMessage(e), 'error')
+    if (limits) {
+      try {
+        await window.api.setFolderOptions(path, limits)
+        await reload()
+      } catch (e) {
+        notify(errorMessage(e), 'error')
+      }
     }
+    setMadeSpace({ path, setups })
   }
 
   useEffect(() => onOpenPdfReference((ref) => openPdf(ref.path, ref.page, ref.annotationId)), [])
@@ -703,6 +731,9 @@ export function App() {
     reload,
     openDeck: open,
     study: (id) => go({ page: 'study', id }),
+    openNote: (path) => openNote(path),
+    openPdf: (path, pageNumber) => openPdf(path, pageNumber),
+    openFolder,
     openPage: (pluginId, pageId, params) => go({ page: 'plugin', pluginId, pageId, params: params ?? {} }),
     closePage: () => route.page === 'plugin' && leavePluginPage(),
     openPanel: openPluginPanel,
@@ -712,6 +743,11 @@ export function App() {
   }
 
   runPluginItem.current = (pluginId, itemId) => runMenuItem(pluginId, itemId, toPluginHost(pluginHost, pluginId), notify)
+
+  useEffect(() => {
+    if (madeSpace) finishSpaceSetups(madeSpace.path, madeSpace.setups, (pluginId) => toPluginHost(pluginHost, pluginId), notify)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [madeSpace])
 
   const pluginPage = usePluginPageInfo(route.page === 'plugin' ? route.pluginId : '', route.page === 'plugin' ? route.pageId : '')
 
@@ -762,13 +798,14 @@ export function App() {
         onMoved={noteMoved} />
     </Suspense>
   )
-  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void): ReactNode => (
+  const pdfPage = (pdf: { path: string; pageNumber?: number; annotationId?: string | null }, onOpen: (path: string, line?: number) => void, request = 0): ReactNode => (
     <Suspense fallback={<div className="page"><Spinner /></div>}>
       <PdfViewer
         key={pdf.path}
         path={pdf.path}
         initialPage={pdf.pageNumber}
         initialAnnotationId={pdf.annotationId ?? null}
+        openRequest={request}
         decks={decks}
         onOpenNote={onOpen}
         onCardsChanged={() => void reload()}
@@ -925,13 +962,15 @@ export function App() {
         onDeleteDeck={askDelete}
         onExportDeck={setExporting}
         onForgetAll={(list) => forgetMany(route.path, list)}
+        onSyncSettings={() => openSettings('sync')}
+        onShowSharedDeck={showSharedDeck}
         onFavorite={(on) => favorite(route.path, on)}
       />
     )
   } else if (route.page === 'note') {
     content = notePage(route.path, route.line, openNote)
   } else if (route.page === 'pdf') {
-    content = pdfPage(route, openNote)
+    content = pdfPage(route, openNote, pdfRequest)
   } else {
     content = <PluginPageView pluginId={route.pluginId} pageId={route.pageId} params={route.params} onLeave={() => open(null)} />
   }
@@ -1218,12 +1257,17 @@ export function App() {
         <SubdeckMigrationOverlay />
 
         {/* both regions stay mounted, so screen readers announce what appears in them */}
-        <div className="toast-region" role="status" aria-live="polite">
-          {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
-        </div>
-        <div className="toast-region" role="alert" aria-live="assertive">
-          {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
-        </div>
+        {createPortal(
+          <>
+            <div className="toast-region" role="status" aria-live="polite">
+              {toast?.kind === 'ok' && <ToastMessage toast={toast} onUndo={undoToast} />}
+            </div>
+            <div className="toast-region" role="alert" aria-live="assertive">
+              {toast?.kind === 'error' && <ToastMessage toast={toast} onUndo={undoToast} onDismiss={() => setToast(null)} />}
+            </div>
+          </>,
+          document.body
+        )}
       </div>
       </PluginHostProvider>
       </SpaceBackgroundsContext.Provider>
