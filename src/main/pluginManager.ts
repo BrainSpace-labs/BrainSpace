@@ -10,6 +10,7 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
+  type PluginAccess,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -19,7 +20,8 @@ import {
   appTooOld,
   grantedPermissions,
   hasFullAccess,
-  parseManifest
+  parseManifest,
+  runsInSandbox
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
 import type { PluginBackgroundGroup } from '../shared/pluginBackgrounds'
@@ -123,6 +125,8 @@ const HELD = 'It was copied in or changed outside BrainSpace and does not run un
 const CHANGED_AGAIN = 'The files of this plug-in changed again. Close this and review it once more.'
 
 const accessOf = ({ api, permissions, main, ui }: PluginManifest) => ({ api, permissions, hasBackend: !!main, hasUi: !!ui })
+
+const isProgram = ({ api, hasBackend, permissions }: PluginAccess): boolean => hasBackend && !runsInSandbox(api, hasBackend, permissions)
 
 const agreementTo = (dir: string, manifest: PluginManifest): PluginAgreement => ({
   hash: contentHash(dir, manifest),
@@ -1111,7 +1115,8 @@ export class PluginManager implements Hooks {
       hasUi: !!manifest.ui,
       installed: current ? { version: current.version, permissions: current.permissions } : null,
       newPermissions: manifest.permissions.filter((p) => !before.includes(p)),
-      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current))
+      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current)),
+      newProgram: isProgram(accessOf(manifest)) && !(current && isProgram(current))
     }
   }
 

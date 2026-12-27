@@ -727,6 +727,7 @@ export interface InstallPreview {
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
   newFullAccess: boolean
+  newProgram: boolean
   inPlace?: boolean
 }
 

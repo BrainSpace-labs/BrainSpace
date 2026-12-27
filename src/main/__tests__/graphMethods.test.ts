@@ -55,6 +55,21 @@ describe('GraphMethods', () => {
     expect(all.edges).toHaveLength(2)
   })
 
+  it('starts a plug-in anew when its permissions changed but not its version', async () => {
+    install()
+    const started: string[][] = []
+    methods = new GraphMethods(join(dir, 'plugins'), cache, { mayStart: ({ manifest }) => started.push([...manifest.permissions]) > 0 })
+    const manifest = join(dir, 'plugins', 'fake-embeddings', 'plugin.json')
+    const changeTo = (permissions: string[]): void => writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, 'utf8')) as object), permissions }))
+    changeTo(['files'])
+    add('a', 'b')
+    await methods.graph(service, null, 'fake-embeddings/fake')
+    changeTo([])
+    add('c', 'd')
+    await methods.graph(service, null, 'fake-embeddings/fake')
+    expect(started).toEqual([['files'], []])
+  })
+
   it('reuses note embeddings across renames and prunes old text on a full build', async () => {
     install()
     const notes = new Notes(join(dir, 'notes'))
