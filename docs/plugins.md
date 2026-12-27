@@ -286,12 +286,22 @@ A plug-in can build on another. The manifest says so with two lists: `requires` 
   `api.services.provide({ kind, id, title, info?, run(input, call) })`. Any plug-in finds the services of a kind with
   `api.services.list(kind)` and calls one with `api.services.call({ pluginId, kind, id }, input, options)`.
   The options are `signal`, `onPart` and `onAsk`. `api.services.onChanged(listener)` is told when services change.
+  BrainSpace 0.5.0 and older do not know `service` and have no `api.services`: they refuse the plug-in that offers, but
+  install the one that only calls, which then fails. Both should set `"minAppVersion": "0.5.1"`.
+- **Several providers:** the provider chooses `kind`, `id` and `title`, so two plug-ins can use the same ones; only
+  `pluginId` is set by the app. Let the user choose the provider, and store its `pluginId`.
 - **In the service's `run`:**
+  - `call.caller` is the id of the calling plug-in. The app sets it, so the caller cannot fake it.
   - `call.emit(part)` sends a part to the caller's `onPart`.
   - `await call.ask(question)` waits for the caller's `onAsk` to return the answer.
   - `call.signal` aborts when the caller cancels or one of the two plug-ins is unloaded.
 - **The caller cancels** with `signal`: its call rejects at once with the signal's reason, even if `run` ignores it. A
   question still waiting is rejected with the same reason. An answer that comes later is ignored.
+- **No time limit:** a call stays open until the service answers, the caller cancels or one of the two plug-ins is
+  unloaded. Pass `signal: AbortSignal.timeout(60_000)` to give up after a minute. Do not wait for a call in `activate`,
+  which has to finish within 10 seconds.
+- **At most 100 open calls:** a plug-in that has 100 calls open cannot start another one; the call rejects with an error
+  that names both plug-ins. This also ends two services that call each other in a circle and wait for the answer.
 - **The service's `run`** settles the call: its result or its error goes to the caller. A question the service did
   not wait for is rejected with "The call has ended".
 - **Plain data only:** info, input, parts, questions, answers and results are copied with `structuredClone`. A function
@@ -322,7 +332,8 @@ export async function activate(api: PluginUiApi) {
 ```
 
 A plug-in that offers a service, and one that calls it (`"extends": ["service"]` in the offering plug-in's manifest, and
-`"requires": ["translator"]` in the calling one's, so that the service is there when its `activate` runs):
+`"requires": ["translator"]` and `"menuItems": [{ "id": "upper", "label": "Upper case" }]` in the calling one's; both set
+`"minAppVersion": "0.5.1"`):
 
 ```ts
 // ui.tsx of "translator"
@@ -339,15 +350,17 @@ export function activate(api: PluginUiApi) {
 }
 
 // ui.tsx of "notes-helper"
-export async function activate(api: PluginUiApi) {
-  const service = api.services.list('translate')[0]
-  if (!service) return
-  const controller = new AbortController()
-  const answer = await api.services.call({ pluginId: service.pluginId, kind: service.kind, id: service.id }, 'hello', {
-    signal: controller.signal,
-    onPart: (part) => console.log('part', part)
+export function activate(api: PluginUiApi) {
+  api.register.menuItem({
+    id: 'upper',
+    async run(host) {
+      const answer = await api.services.call({ pluginId: 'translator', kind: 'translate', id: 'upper' }, 'hello', {
+        signal: AbortSignal.timeout(60_000),
+        onPart: (part) => console.log('part', part)
+      })
+      host.notify((answer as { text: string }).text)
+    }
   })
-  console.log(answer)
 }
 ```
 

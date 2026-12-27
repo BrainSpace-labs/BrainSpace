@@ -72,7 +72,7 @@ characters, needs `ui`, implies `graph.view`), `statsBlocks` (`{ id, title }`, a
   `register.spaceSetup({ id, title, render({ host, name, value, onChange }), onCreated({ path, value }, host) })` (`space.setup`)
   takes part in making a space: a last, optional step shows the parts, and `onCreated` runs once the space is stored, not for
   a value that is `undefined`. An error in it becomes a notice and leaves the space.
-  `api.services.provide({ kind, id, title, info?, run(input, call) })` offers a service (`service` in `extends`); any plug-in lists a kind with `api.services.list(kind)`, calls one with `api.services.call(target, input, { signal, onPart, onAsk })` and gets `api.services.onChanged`; plain data only (docs/plugins.md, 1.9).
+  `api.services.provide({ kind, id, title, info?, run(input, call) })` offers a service (`service` in `extends`); any plug-in lists a kind with `api.services.list(kind)`, calls one with `api.services.call(target, input, { signal, onPart, onAsk })` and gets `api.services.onChanged`; `call.caller` is the calling plug-in's id, set by the app; a plug-in has at most 100 calls open; plain data only (docs/plugins.md, 1.9).
 
 ## Card types, themes, sync targets
 
