@@ -10,7 +10,7 @@ import type { SpaceActivityApi } from './spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
-import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import type { InstallPreview, InstallResult, OfferedPluginBlock, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
@@ -737,7 +737,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   /** Tells the main process what the window shows, for the MCP tool that tells an assistant where the user is. */
   setCurrentView(view: { kind: string; deckId?: number | null; path?: string }): Promise<void>
   /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */
-  setPluginBlocks(blocks: { pluginId: string; id: string; title: string }[]): Promise<void>
+  setPluginBlocks(blocks: OfferedPluginBlock[]): Promise<void>
   setMenuSpaces(spaces: { path: string; name: string; favorite?: boolean }[]): Promise<void>
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
