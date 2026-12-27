@@ -849,12 +849,28 @@ describe('installing after a look', () => {
 
   it('lists the api 1 full access as new when an update goes back to api 1 from api 2', async () => {
     const folder = source('fake-hooks')
-    withManifest(folder, { api: 2, permissions: ['cards.read'] })
+    withManifest(folder, { api: 2, permissions: ['cards.read'], ui: undefined, extends: ['study.outcome'] })
     await manager.install(folder)
     withManifest(folder, { version: '2.0.0', api: 1, permissions: ['cards'] })
     const preview = await manager.stage(folder)
     expect(preview.api).toBe(1)
     expect(preview.newPermissions).toEqual(['cards'])
+    expect(preview.newFullAccess).toBe(true)
+  })
+
+  it.each([
+    ['a script that is no longer checked', { api: 2, permissions: ['cards.read'] }, { api: 1, permissions: [] }, [], true],
+    ['a first script', { api: 1, main: undefined, extends: [] }, { api: 2, permissions: ['cards.delete'] }, ['cards.delete'], false],
+    ['a first window part', { api: 2, permissions: ['cards.read'] }, { api: 2, permissions: ['cards.read'], ui: 'ui.js' }, [], true],
+    ['nothing, when both have a window part', { api: 1, ui: 'ui.js' }, { api: 2, permissions: ['cards.read'], ui: 'ui.js' }, [], false]
+  ])('tells an update that gains %s', async (_what, before, after, newPermissions, newFullAccess) => {
+    const folder = source('fake-hooks')
+    writeFileSync(join(folder, 'ui.js'), '')
+    const original = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as object
+    withManifest(folder, { permissions: [], ui: undefined, extends: ['study.outcome'], ...before })
+    await manager.install(folder)
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({ ...original, version: '2.0.0', ui: undefined, extends: ['study.outcome'], ...after }))
+    expect(await manager.stage(folder)).toMatchObject({ newPermissions, newFullAccess })
   })
 
   it('rolls a staged update back when it fails its checks', async () => {

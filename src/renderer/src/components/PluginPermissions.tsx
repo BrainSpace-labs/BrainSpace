@@ -1,4 +1,4 @@
-import { isEnforcedPermission, PERMISSIONS, runsInSandbox, type Permission } from '../../../shared/plugins'
+import { hasFullAccess, isEnforcedPermission, PERMISSIONS, runsInSandbox, type Permission } from '../../../shared/plugins'
 import styles from '../css/PluginPermissions.module.css'
 
 export function PluginPermissions({
@@ -16,7 +16,7 @@ export function PluginPermissions({
 
   const enforced = permissions.filter(isEnforcedPermission)
   const stated = permissions.filter((permission) => !isEnforcedPermission(permission))
-  const fullAccess = api < 2 || hasUi
+  const fullAccess = hasFullAccess({ api, hasUi, hasBackend })
   const limitsScript = api >= 2 && hasBackend
   const sandboxed = runsInSandbox(api, hasBackend, permissions)
 

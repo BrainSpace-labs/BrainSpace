@@ -28,6 +28,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type Impor
 import { findFolder } from '../shared/folders'
 import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { isPrivateFolder, movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
@@ -420,12 +421,25 @@ export class Service {
       Object.fromEntries(Object.entries(limits).flatMap(([path, o]) => (!isWithin(path, from) ? [[path, o]] : to === null ? [] : [[movedPath(path, from, to), o]])))
     )
     const folders = this.deckFolders()
+    const spaces = readSharedSpaces(this.settings()[SHARED_SPACES_SETTING])
     for (const [id, path] of Object.entries(folders)) {
       if (!isWithin(path, from)) continue
-      if (to === null) delete folders[id]
+      const space = sharedWith(spaces, path)
+      if (to === null && space) folders[id] = isWithin(space.path, from) ? path : space.path
+      else if (to === null) delete folders[id]
       else folders[id] = movedPath(path, from, to)
     }
     this.setSetting('deckFolders', folders)
+    if (to === null || !spaces.some((mount) => isWithin(mount.path, from))) return
+    this.setSetting(SHARED_SPACES_SETTING, Object.fromEntries(relocateSharedSpaces(spaces, from, to).map(({ doc, path }) => [doc, path])))
+  }
+
+  checkRename(path: string): void {
+    if (isPrivateFolder(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path)) throw new Error('The folder “Only for me” of a shared space keeps its name.')
+  }
+
+  checkFolderMove(path: string, folder: string): void {
+    if (movesIntoShared(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)) throw new Error('A shared space cannot be inside another shared space.')
   }
 
   /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */
@@ -677,6 +691,15 @@ export class Service {
   rememberSettings(keys: readonly string[]): number {
     const now = this.settings()
     return this.remember({ settings: Object.fromEntries(keys.map((key) => [key, now[key] ?? null])) })
+  }
+
+  canUndo(token: number): boolean {
+    return this.undoStack.has(token)
+  }
+
+  rememberedSettings(token: number): string[] | null {
+    const snapshot = this.undoStack.get(token)
+    return snapshot && 'settings' in snapshot ? Object.keys(snapshot.settings) : null
   }
 
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
@@ -1073,6 +1096,7 @@ export class Service {
 
   /** Adds cards read from a file of another format, e.g. by a plug-in. */
   importRows(rows: readonly ImportRow[], deckId: number): ImportResult {
+    this.knownDeck(deckId)
     return { ...this.store.importCards(rows, deckId, this.clock()), skipped: 0 }
   }
 
@@ -1182,8 +1206,25 @@ export class Service {
 
   // --- settings ---
 
+  knownDeck(deckId: number | null | undefined): number | null {
+    if (deckId === null || deckId === undefined) return null
+    if (!this.store.deckExists(deckId)) throw new Error(`There is no deck ${deckId}`)
+    return deckId
+  }
+
+  knownCards(ids: readonly number[]): number[] {
+    const wanted = [...new Set(ids)]
+    const missing = wanted.filter((id) => !this.store.getCard(id))
+    if (missing.length) throw new Error(`There ${missing.length === 1 ? 'is no card' : 'are no cards'} ${missing.join(', ')}; nothing was changed`)
+    return wanted
+  }
+
   settings(): Record<string, unknown> {
     return this.store.settings()
+  }
+
+  setting(key: string): unknown {
+    return this.store.setting(key)
   }
 
   setSetting(key: string, value: unknown): void {
@@ -1195,6 +1236,7 @@ export class Service {
   // --- import / export ---
 
   importText(text: string, deckId: number): ImportResult {
+    this.knownDeck(deckId)
     const { cards, skipped } = cardsFromRows(parseCsv(text))
     return { ...this.store.importCards(cards, deckId, this.clock()), skipped }
   }

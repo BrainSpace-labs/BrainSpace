@@ -119,6 +119,21 @@ describe('permissions of api 2', () => {
     expect(await withPermissions([])('invoke', ['settings:get'])).toEqual({})
   })
 
+  it('takes back only what the script itself changed', async () => {
+    const service = new Service(new Store(join(dir, 'undo.db')))
+    const deck = service.createDeck('Biology', null)
+    const card = service.addCard({ deckId: deck.id, front: 'a', back: 'b', tags: '' })
+    ctx.handlers = () => serviceHandlers(service, { notify: () => {} } as never)
+    const script = hostHandler('demo', { ...ctx, api: 2, permissions: ['cards.write'] })
+    const foreign = service.setSuspended([card.id], true)
+    const own = (await script('invoke', ['cards:suspend', [], true])) as number
+    for (const token of [foreign, own + 1, String(own)]) await expect(script('invoke', ['undo:change', token]), String(token)).rejects.toThrow('only its own changes')
+    expect(service.getCard(card.id).suspended).toBe(true)
+    expect(await script('invoke', ['undo:change', own])).toEqual({ relocated: 0 })
+    expect(await host('invoke', ['undo:change', foreign])).toEqual({ relocated: 0 })
+    expect(service.getCard(card.id).suspended).toBe(false)
+  })
+
   it('keeps the other host calls open, since the permissions cover calls to the app', async () => {
     expect(await withPermissions([])('paths', [])).toEqual({ data: join(dir, 'plugin-data', 'demo'), media: join(dir, 'media') })
   })

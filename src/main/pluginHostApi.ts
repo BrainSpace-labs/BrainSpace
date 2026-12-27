@@ -50,6 +50,8 @@ export const CHANNEL_PERMISSIONS = {
 
 export type Channel = keyof typeof CHANNEL_PERMISSIONS
 
+const UNDOABLE_CHANNELS = new Set(['decks:delete', 'decks:forget', 'cards:delete', 'cards:suspend', 'cards:reset', 'cards:move'])
+
 /** The settings a plug-in's script may read. Unknown keys are never passed on: a new setting stays hidden until it is added here on purpose. */
 export const PLUGIN_READABLE_SETTINGS: readonly string[] = [CARD_TYPE_SETTING]
 
@@ -104,6 +106,7 @@ function requirePermission(ctx: HostContext, call: string, needed: EnforcedPermi
 }
 
 export function hostHandler(id: string, ctx: HostContext): HostHandler {
+  const ownUndoTokens = new Set<unknown>()
   return async (name, args) => {
     switch (name) {
       case 'invoke': {
@@ -113,7 +116,9 @@ export function hostHandler(id: string, ctx: HostContext): HostHandler {
         const handler = ctx.handlers()[channel]
         if (!handler) throw new Error(`The app does not have ${channel}`)
         checkNotesCall(channel, rest)
+        if (channel === 'undo:change' && ctx.api >= 2 && !ownUndoTokens.has(rest[0])) throw new Error('A plug-in can take back only its own changes')
         const result = await asPlugin(id, () => (handler as (...a: unknown[]) => unknown)(...rest))
+        if (UNDOABLE_CHANNELS.has(channel)) ownUndoTokens.add(result)
         if (NOTE_WRITES.has(channel)) ctx.changed()
         return channel === 'settings:get' ? readableSettings(result as Record<string, unknown>) : result
       }
