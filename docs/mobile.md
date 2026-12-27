@@ -13,8 +13,8 @@ Settings › Sync keeps it the same as the desktop app, through a folder on the 
 keeps in sync, chosen in the system's folder picker) or a WebDAV server. The sync's keys and the WebDAV password are
 kept in the Android Keystore or the iOS Keychain. The phone cannot sign in to a BrainSpace sync server yet.
 
-Everything else is for the desktop: editing and browsing cards, deck options, card types other than basic and
-reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,
+Everything else is for the desktop: editing and browsing cards, deck options, card types other than basic,
+reversed and handwriting (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,
 the calendar, CSV import or export, printing, and backups.
 
 The desktop app syncs folders, spaces and the notes folder too, but the phone does not read them yet, so it shows a flat

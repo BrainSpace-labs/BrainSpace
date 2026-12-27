@@ -90,7 +90,8 @@ breaks before it counts. Until then, watch the familiar part of the bar grow.
 ## Card types
 
 A card can also be asked as multiple choice, true or false, matching, cloze, ordering, typed answer or
-reversed. Then you answer, BrainSpace checks the answer and suggests a rating. See
+reversed. Then you answer, BrainSpace checks the answer and suggests a rating. You can also write characters by hand,
+and rate them yourself. See
 [Card types](help:card-types).
 
 ## Answer buttons

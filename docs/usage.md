@@ -9,7 +9,7 @@ CSV/TSV import and export (there is no save dialog in Electrobun: exports ask fo
 free name and show the file), Anki `.apkg` import (including images, the learning progress and the review history; large packages show a progress bar), and database backup.
 
 Card types (`src/shared/cardTypes.ts`): besides its front and back, a card can have variants: multiple choice,
-true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer and reversed (the back is asked, the front is the answer). They are edited in the card
+true/false, matching, cloze (gaps written `{{answer}}`), ordering, typed answer, reversed (the back is asked, the front is the answer) and handwriting (`src/shared/handwriting.ts`: a character or short word drawn in boxes, from tracing to memory, rated by the learner). They are edited in the card
 editor and in Add cards (Advanced), by hand or with "Suggest with AI"; with "Automatically add other card types" switched on in Add
 cards, AI makes them for each card added, to review afterwards if you like. Through MCP, `add_cards` and
 `update_card` and `update_cards` take `variants`. The MCP server's instructions explain to the AI why card types

@@ -1,7 +1,7 @@
 # Card types
 
 Besides its front and back, a card can be asked in other ways: as multiple choice, true or false, matching,
-cloze, ordering, typed answer or reversed. Meeting the same knowledge in different forms makes it stick better
+cloze, ordering, typed answer, reversed or handwriting. Meeting the same knowledge in different forms makes it stick better
 than learning one wording. The types belong to the card: it keeps one schedule, and the deck does not grow.
 
 ## The types
@@ -15,6 +15,7 @@ than learning one wording. The types belong to the card: it keeps one schedule, 
 | **Ordering** | Put steps into the right order. A step may come more than once. |
 | **Typed answer** | Type a short answer: a term, a name, a number. |
 | **Reversed** | The back is asked, and you recall the front, for example for vocabulary in both directions. |
+| **Handwriting** | Write a character or a short word by hand, for example in Chinese. See [Handwriting](help:card-types#handwriting). |
 
 Plain front and back stays best for explanations and long answers. Give a card only the types that fit it.
 
@@ -61,6 +62,38 @@ solution, and **Try it** lets you answer it. The card list shows a card's types 
 its question, next to its tags.
 
 ![A cell biology card with Multiple choice and Matching variants. Matching shows four organelles paired with their functions and a Try it button.](screenshots/card-types-view.webp)
+
+## Handwriting
+
+For learning to write Chinese, Japanese, Korean or another script. You draw with a pen, a finger or the mouse, in boxes
+with 3 × 3 guide lines, one box for each character. A word in a script whose letters join, such as Arabic, gets one wide
+box.
+
+A new card takes you through five steps in one sitting, with less help each time:
+
+| Step | How often | What you do |
+| --- | --- | --- |
+| 1 | 10 times | Trace the template |
+| 2 | 6 times | Trace a faint template |
+| 3 | 4 times | Copy the model next to the box |
+| 4 | 2 times | Write in an empty box. **Peek** shows the template until your next stroke |
+| 5 | once | Write from memory |
+
+**Next** or [[↵]] goes on once every box has something in it. **Skip step** goes to the next step. If you end the
+session in the middle, the card stays new and starts from the beginning next time.
+
+After the last one, your writing is shown on top of the template, and you rate yourself. BrainSpace does not check the
+drawing, nor the order of the strokes.
+
+Later reviews ask for the character once, from memory. **Practise first** goes back to the steps. After **Again**, the next
+time starts at step 2.
+
+To add it, choose **Handwriting** under **Card types**. What to write is filled in when the card has a word in a script
+other than Latin. The question is the side of the card without that word; if both sides have it, write a question of your
+own. AI does not suggest this type, but an assistant connected through MCP can add it to many cards when you ask.
+
+A character can look different in Chinese and Japanese. BrainSpace shows the Japanese shape when the card has kana
+on it, for example the reading.
 
 ## Settings for card types
 
