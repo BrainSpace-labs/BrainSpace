@@ -41,7 +41,11 @@ const reasonCopy = (reason: unknown): unknown => {
   try {
     return structuredClone(reason)
   } catch {
-    return new Error(errorMessage(reason))
+    try {
+      return new Error(errorMessage(reason))
+    } catch {
+      return new Error('Unknown error')
+    }
   }
 }
 
@@ -161,9 +165,10 @@ export class ServiceRegistry {
         if (!open) return Promise.reject(new Error('The call has ended'))
         if (!options.onAsk) return Promise.reject(new Error(`The caller cannot answer questions of the service “${offer.id}”`))
         const answered = new Promise<unknown>((resolveQuestion, rejectQuestion) => {
+          const copy = copyOf(question, 'A question of a service')
           pendingQuestions.add(rejectQuestion)
           Promise.resolve()
-            .then(() => (open ? options.onAsk?.(copyOf(question, 'A question of a service')) : undefined))
+            .then(() => (open ? options.onAsk?.(copy) : undefined))
             .then((answer) => copyOf(answer, 'The answer to a question'))
             .then(resolveQuestion, (error) => rejectWith(rejectQuestion, reasonCopy(error)))
             .finally(() => pendingQuestions.delete(rejectQuestion))
@@ -172,15 +177,17 @@ export class ServiceRegistry {
         return answered
       }
 
+      const logPartError = (error: unknown): void => console.error(`Plug-in ${caller}: a part handler of a service call threw`, error)
+
       const serviceCall: PluginServiceCall = {
         signal: controller.signal,
         emit: (part) => {
           if (!open) return
           const copy = copyOf(part, 'A part of a service')
           try {
-            options.onPart?.(copy)
+            Promise.resolve(options.onPart?.(copy)).catch(logPartError)
           } catch (error) {
-            console.error(`Plug-in ${caller}: a part handler of a service call threw`, error)
+            logPartError(error)
           }
         },
         ask

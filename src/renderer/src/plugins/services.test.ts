@@ -25,7 +25,8 @@ const echo: PluginService = {
   run: (input) => Promise.resolve({ said: input })
 }
 
-type RejectionSource = { on(event: 'unhandledRejection', listener: () => void): void; off(event: 'unhandledRejection', listener: () => void): void }
+type FailureEvent = 'unhandledRejection' | 'uncaughtException'
+type RejectionSource = { on(event: FailureEvent, listener: () => void): void; off(event: FailureEvent, listener: () => void): void }
 const nodeProcess = (globalThis as unknown as { process: RejectionSource }).process
 
 const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
@@ -600,5 +601,96 @@ describe('starting a run', () => {
     await expect(pending).rejects.toThrow('The plug-in provider was unloaded')
     await pause()
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+describe('a reason that has no text', () => {
+  const unprintable = (): Error => Object.assign(Object.create(null) as Error, { fn: () => 1 })
+
+  it('ends the call when run rejects with it', async () => {
+    api('provider').provide({
+      kind: 'chat',
+      id: 'echo',
+      title: 'Echo',
+      run: () => new Promise((_resolve, reject) => {
+        reject(unprintable())
+      })
+    })
+    const failed = vi.fn()
+    api('reader').call(target(), null).catch(failed)
+    await pause()
+    expect(failed).toHaveBeenCalledWith(new Error('Unknown error'))
+  })
+
+  it('ends the call and aborts the service’s signal when the caller aborts with it', async () => {
+    let signal!: AbortSignal
+    api('provider').provide({
+      kind: 'chat',
+      id: 'echo',
+      title: 'Echo',
+      run: (_input, call) => {
+        signal = call.signal
+        return new Promise(() => {})
+      }
+    })
+    const controller = new AbortController()
+    const reason = unprintable()
+    const failed = vi.fn()
+    api('reader').call(target(), null, { signal: controller.signal }).catch(failed)
+    await pause()
+    const uncaught = vi.fn()
+    nodeProcess.on('uncaughtException', uncaught)
+    try {
+      controller.abort(reason)
+      await pause()
+    } finally {
+      nodeProcess.off('uncaughtException', uncaught)
+    }
+    expect(uncaught).not.toHaveBeenCalled()
+    expect(failed.mock.calls[0]?.[0]).toBe(reason)
+    expect(signal.reason).toEqual(new Error('Unknown error'))
+  })
+})
+
+describe('what a question holds', () => {
+  it('is copied when it is asked, so a later change does not reach the caller', async () => {
+    api('provider').provide({
+      kind: 'chat',
+      id: 'echo',
+      title: 'Echo',
+      run: (_input, call) => {
+        const question = { n: 1 }
+        const answer = call.ask(question)
+        question.n = 2
+        return answer
+      }
+    })
+    await expect(api('reader').call(target(), null, { onAsk: (question) => question })).resolves.toEqual({ n: 1 })
+  })
+})
+
+describe('a part handler that is async', () => {
+  it('logs its rejection with the id of the plug-in', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const unhandled = vi.fn()
+    nodeProcess.on('unhandledRejection', unhandled)
+    api('provider').provide({
+      kind: 'chat',
+      id: 'echo',
+      title: 'Echo',
+      run: (_input, call) => {
+        call.emit('part')
+        return Promise.resolve('done')
+      }
+    })
+    try {
+      const onPart = (): unknown => Promise.reject(new Error('part handler broke'))
+      await expect(api('reader').call(target(), null, { onPart })).resolves.toBe('done')
+      await pause()
+    } finally {
+      nodeProcess.off('unhandledRejection', unhandled)
+    }
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith('Plug-in reader: a part handler of a service call threw', expect.any(Error))
   })
 })
