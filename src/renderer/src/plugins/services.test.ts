@@ -701,3 +701,41 @@ describe('a part handler that is async', () => {
     expect(error).toHaveBeenCalledWith('Plug-in reader: a part handler of a service call threw', expect.any(Error))
   })
 })
+
+describe('the number of open calls', () => {
+  it('refuses a call when the caller has 100 open, and takes one again when one has ended', async () => {
+    api('provider').provide({ kind: 'chat', id: 'echo', title: 'Echo', run: () => new Promise(() => {}) })
+    const controller = new AbortController()
+    const first = api('reader').call(target(), null, { signal: controller.signal })
+    for (let i = 1; i < 100; i++) void api('reader').call(target(), null)
+    const refused = vi.fn()
+    api('reader').call(target(), null).catch(refused)
+    await pause()
+    expect(refused).toHaveBeenCalledWith(new Error('The plug-in reader already has 100 calls open, so it cannot call a service of provider'))
+
+    api('provider').provide({ ...echo, id: 'second' })
+    await expect(api('other').call(target('provider', 'second'), 'hi')).resolves.toEqual({ said: 'hi' })
+    controller.abort(new Error('cancelled'))
+    await expect(first).rejects.toThrow('cancelled')
+    await expect(api('reader').call(target('provider', 'second'), 'hi')).resolves.toEqual({ said: 'hi' })
+  })
+
+  it('ends two services that call each other without end', async () => {
+    let rounds = 0
+    const callsBack = (own: string, other: string): void => {
+      api(own).provide({
+        kind: 'chat',
+        id: 'echo',
+        title: 'Echo',
+        run: (input) => {
+          if (++rounds > 1000) throw new Error('The loop did not end')
+          return api(own).call(target(other), input)
+        }
+      })
+    }
+    callsBack('a', 'b')
+    callsBack('b', 'a')
+    await expect(api('reader').call(target('a'), null)).rejects.toThrow('The plug-in a already has 100 calls open, so it cannot call a service of b')
+    expect(rounds).toBe(201)
+  })
+})

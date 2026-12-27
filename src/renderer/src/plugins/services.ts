@@ -25,6 +25,8 @@ interface Listener {
   listener: () => void
 }
 
+const MAX_OPEN_CALLS = 100
+
 const keyOf = (pluginId: string, kind: string, id: string): string => JSON.stringify([pluginId, kind, id])
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
@@ -122,6 +124,9 @@ export class ServiceRegistry {
     const offer = this.offers.get(keyOf(target.pluginId, target.kind, target.id))
     if (!offer) throw new Error(`The plug-in ${target.pluginId} offers no service “${target.kind}” “${target.id}”`)
     if (options.signal?.aborted) throw options.signal.reason
+    if ([...this.running].filter((running) => running.caller === caller).length >= MAX_OPEN_CALLS) {
+      throw new Error(`The plug-in ${caller} already has ${MAX_OPEN_CALLS} calls open, so it cannot call a service of ${offer.pluginId}`)
+    }
     return this.invoke(caller, offer, copyOf(input, 'The input of a service call'), options)
   }
 
