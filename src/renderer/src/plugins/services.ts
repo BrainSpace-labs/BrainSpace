@@ -123,6 +123,7 @@ export class ServiceRegistry {
   private async call(caller: string, target: Target, input: unknown, options: PluginServiceCallOptions = {}): Promise<unknown> {
     const offer = this.offers.get(keyOf(target.pluginId, target.kind, target.id))
     if (!offer) throw new Error(`The plug-in ${target.pluginId} offers no service “${target.kind}” “${target.id}”`)
+    if (options.signal != null && !(options.signal instanceof AbortSignal)) throw new Error('The signal of a service call must be an AbortSignal, such as controller.signal')
     if (options.signal?.aborted) throw options.signal.reason
     if ([...this.running].filter((running) => running.caller === caller).length >= MAX_OPEN_CALLS) {
       throw new Error(`The plug-in ${caller} already has ${MAX_OPEN_CALLS} calls open, so it cannot call a service of ${offer.pluginId}`)
@@ -217,11 +218,14 @@ export class ServiceRegistry {
   }
 
   private notify(): void {
-    for (const { owner, listener } of [...this.listeners]) {
+    for (const subscription of [...this.listeners]) {
+      if (!this.listeners.has(subscription)) continue
+      const { owner, listener } = subscription
+      const logError = (error: unknown): void => console.error(`Plug-in ${owner}: a listener of a service change threw`, error)
       try {
-        listener()
+        Promise.resolve(listener()).catch(logError)
       } catch (error) {
-        console.error(`Plug-in ${owner}: a listener of a service change threw`, error)
+        logError(error)
       }
     }
   }

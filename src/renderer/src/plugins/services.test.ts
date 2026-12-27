@@ -410,6 +410,30 @@ describe('change listeners', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
+  it('does not tell a listener that another one removed in the same round', () => {
+    const removed = vi.fn()
+    api('reader').onChanged(() => off())
+    const off = api('reader').onChanged(removed)
+    api('provider').provide(echo)
+    expect(removed).not.toHaveBeenCalled()
+  })
+
+  it('logs the rejection of an async listener with the id of the plug-in', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const unhandled = vi.fn()
+    nodeProcess.on('unhandledRejection', unhandled)
+    try {
+      const listener = (): unknown => Promise.reject(new Error('boom'))
+      api('reader').onChanged(listener)
+      api('provider').provide(echo)
+      await pause()
+    } finally {
+      nodeProcess.off('unhandledRejection', unhandled)
+    }
+    expect(unhandled).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith('Plug-in reader: a listener of a service change threw', expect.any(Error))
+  })
+
   it('logs a listener that throws and still tells the others', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const broken = vi.fn(() => {
@@ -737,5 +761,19 @@ describe('the number of open calls', () => {
     callsBack('b', 'a')
     await expect(api('reader').call(target('a'), null)).rejects.toThrow('The plug-in a already has 100 calls open, so it cannot call a service of b')
     expect(rounds).toBe(201)
+  })
+})
+
+describe('a signal that is not an AbortSignal', () => {
+  it('is refused without leaving the call open, so unloading still works', async () => {
+    api('provider').provide(echo)
+    for (const wrong of [new AbortController(), '', false]) {
+      for (let i = 0; i < 100; i++) {
+        await expect(api('reader').call(target(), null, { signal: wrong as unknown as AbortSignal })).rejects.toThrow('The signal of a service call must be an AbortSignal')
+      }
+    }
+    await expect(api('reader').call(target(), 'hi')).resolves.toEqual({ said: 'hi' })
+    expect(() => services.removePlugin('reader')).not.toThrow()
+    expect(() => services.removePlugin('provider')).not.toThrow()
   })
 })
