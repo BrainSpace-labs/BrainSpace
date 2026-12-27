@@ -483,7 +483,7 @@ export const CHECK_STEP_LABELS: Record<CheckStepName, string> = {
 }
 
 /** Where a plug-in is: the manager's status column. */
-export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting'
+export type PluginStatus = 'ok' | 'checking' | 'failed' | 'disabled' | 'waiting' | 'unconfirmed'
 
 /** What the window knows about an installed plug-in. */
 export interface PluginInfo {
@@ -698,6 +698,7 @@ export interface InstallPreview {
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
   newFullAccess: boolean
+  inPlace?: boolean
 }
 
 export interface OfferedPluginBlock {

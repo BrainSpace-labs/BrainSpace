@@ -113,6 +113,7 @@ export interface PluginProcessOptions {
   onEvent?: (name: string, payload: unknown) => void
   /** The process ended without being stopped, e.g. crashed; with why. */
   onEnded?: (reason: string) => void
+  mayStart?: (plugin: InstalledPlugin) => boolean
 }
 
 export interface CallOptions {
@@ -182,7 +183,7 @@ export class PluginProcess {
 
   /** Starts the process if it is not running, e.g. to check that it starts. */
   ensureStarted(): void {
-    this.start()
+    if (this.mayStart()) this.start()
   }
 
   stop(): void {
@@ -203,6 +204,7 @@ export class PluginProcess {
         return this.request(message, onProgress, timeoutMs)
       })
     }
+    if (!this.mayStart()) return Promise.reject(new Error(`${this.plugin.manifest.name} was changed outside BrainSpace and does not run until you agree to it`))
     const child = this.start()
     const id = ++this.lastId
     if (this.idleTimer) clearTimeout(this.idleTimer)
@@ -245,6 +247,10 @@ export class PluginProcess {
       this.pending.set(id, { resolve: settle, reject: settle, timer, timeoutMs: PING_MS, probe: true })
     })
     child.stdin!.write(toLine({ id, op: 'call', name: HELLO, args: [] }))
+  }
+
+  private mayStart(): boolean {
+    return this.child !== null || this.o.mayStart?.(this.plugin) !== false
   }
 
   private start(): ChildProcess {
