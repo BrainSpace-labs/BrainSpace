@@ -241,6 +241,13 @@ export interface PluginGraphView {
   }): ReactNode
 }
 
+export interface PluginSpaceSetup {
+  id: string
+  title: string
+  render(props: { host: PluginHost; name: string; value: unknown; onChange: (value: unknown) => void }): ReactNode
+  onCreated(created: { path: string; value: unknown }, host: PluginHost): void | Promise<void>
+}
+
 export interface PluginSettingsSection {
   id: string
   title: string
@@ -267,6 +274,7 @@ export interface PluginRegistrations {
   graphView(view: PluginGraphView): void
   /** A block declared in the manifest's `statsBlocks`; an id that is not declared fails the load. */
   statsBlock(block: PluginStatsBlock): void
+  spaceSetup(setup: PluginSpaceSetup): void
 }
 
 export interface PluginUiApi {
