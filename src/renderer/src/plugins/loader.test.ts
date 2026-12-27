@@ -481,6 +481,31 @@ describe('the optional deactivate of a plug-in', () => {
     expect(subscribe).toHaveBeenCalledTimes(0)
   })
 
+  it('refuses the app calls of an unloaded instance, also from its deactivate', async () => {
+    const answer = vi.fn(() => Promise.resolve({ reviewId: 1, leech: false, suspended: false }))
+    const changeCalendarEvents = vi.fn(() => Promise.resolve())
+    Object.assign(window.api, { answer, changeCalendarEvents })
+    let late!: PluginUiApi
+    let last: Promise<unknown> | undefined
+    modules.demo = {
+      activate: (api) => void (late = api),
+      deactivate: () => {
+        last = late.calls.answer(2, 3, 100)
+        last.catch(() => {})
+      }
+    }
+    await loader.sync([source()], [info()])
+    await late.calls.answer(1, 3, 100)
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    await vi.waitFor(() => expect(last).toBeDefined())
+    await expect(last).rejects.toThrow('The plug-in demo is unloaded')
+    for (const [name, call] of Object.entries(late.calls)) {
+      await expect((call as () => Promise<unknown>)()).rejects.toThrow(`The plug-in demo is unloaded and can no longer use api.calls.${name}`)
+    }
+    expect(answer.mock.calls).toEqual([[1, 3, 100]])
+    expect(changeCalendarEvents).not.toHaveBeenCalled()
+  })
+
   it('calls deactivate once when the plug-in is unloaded', async () => {
     const deactivate = vi.fn()
     modules.demo = { activate: () => {}, deactivate }
