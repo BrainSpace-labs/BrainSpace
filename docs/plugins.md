@@ -488,8 +488,9 @@ trust. These are the facts behind that sentence.
   This covers the script only: a window module still has the whole app API.
 - **A host in the permissions is a way out for data.** A script can send whatever it can read to the hosts it names.
   The app checks each request and each redirect: HTTPS on the standard port, and a listed name. It resolves the name
-  itself, refuses it when one of its addresses is a loopback, private or link-local one, and connects to the addresses
-  it checked. It does not check what is sent or who runs the host.
+  itself, refuses it when one of its addresses is not a public one (loopback, private, link-local, multicast,
+  reserved, 6to4 and local NAT64 addresses), and connects to the addresses it checked. It does not check what is sent
+  or who runs the host.
 - **Every other script is an ordinary program**, that is one with api 1 or with `network`, `files` or `programs`. It is
   run by the app's Bun with all the user's rights: it can read and write the user's files, use the network and start
   other programs. Running in its own process protects the app from crashes, not the computer from the plug-in. Such a
