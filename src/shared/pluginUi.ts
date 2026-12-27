@@ -305,6 +305,8 @@ export interface PluginRegistrations {
   spaceSetup(setup: PluginSpaceSetup): void
 }
 
+export type PluginButtonKind = 'nav' | 'panel' | 'deckAction' | 'deckMenu' | 'cardMenu' | 'editorTool' | 'noteTool'
+
 export interface PluginUiApi {
   id: string
   version: string
@@ -323,6 +325,7 @@ export interface PluginUiApi {
   fileUrl(name: string): Promise<string>
   uploadUrl(): Promise<string>
   register: PluginRegistrations
+  setVisible(kind: PluginButtonKind, id: string, visible: boolean): void
   services: {
     provide(service: PluginService): () => void
     list(kind: string): PluginServiceInfo[]
