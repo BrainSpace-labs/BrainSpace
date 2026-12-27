@@ -46,6 +46,16 @@ describe('the plug-in registry', () => {
     }
   })
 
+  it('takes a description and a preview of a dashboard block, and refuses what is not a text', () => {
+    const registry = new Registry()
+    const register = registrationsFor('a', ['dashboard.block'], registry)
+    const block = { id: 'b', title: 'B', render: () => null }
+    expect(() => register.dashboardBlock({ ...block, description: '' })).toThrow(/description must be a text/)
+    expect(() => register.dashboardBlock({ ...block, preview: 5 } as never)).toThrow(/preview must be a text/)
+    register.dashboardBlock({ ...block, description: 'What it shows.', preview: 'data:image/webp;base64,' })
+    expect(registry.get('dashboardBlock')[0].item.description).toBe('What it shows.')
+  })
+
   it('registers a notes editor tool only when note.toolbar is declared, and not for editor.toolbar', () => {
     const registry = new Registry()
     const tool = { id: 'n', label: 'N', icon: null, run: () => {} }
@@ -53,6 +63,17 @@ describe('the plug-in registry', () => {
     expect(() => registrationsFor('a', ['note.toolbar'], registry).editorTool(tool)).toThrow(/editor\.toolbar/)
     expect(() => registrationsFor('a', ['note.toolbar'], registry).noteTool({ id: 'n', label: 'N' } as never)).toThrow(/needs id, label, run/)
     expect(registry.get('noteTool')).toHaveLength(0)
+  })
+
+  it('registers a part of making a space only when space.setup is declared and it says what to do afterwards', () => {
+    const registry = new Registry()
+    const setup = { id: 'course', title: 'Course', render: () => null, onCreated: () => {} }
+    expect(() => registrationsFor('a', ['dashboard.block'], registry).spaceSetup(setup)).toThrow(/space\.setup/)
+    const register = registrationsFor('a', ['space.setup'], registry)
+    expect(() => register.spaceSetup({ id: 'course', title: 'Course', render: () => null } as never)).toThrow(/needs id, title, render, onCreated/)
+    register.spaceSetup(setup)
+    expect(registry.get('spaceSetup')).toEqual([{ pluginId: 'a', item: setup }])
+    expect(() => register.spaceSetup(setup)).toThrow(/twice/)
   })
 
   it('accepts a menu item only for an id the manifest declares', () => {

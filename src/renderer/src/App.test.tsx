@@ -3,6 +3,7 @@ import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
+import type { PluginHost } from '../../shared/pluginUi'
 import type { Space } from '../../shared/spaces'
 import { App } from './App'
 import { keepUnsaved, nextSave, noteKey, takeUnsaved } from './noteSession'
@@ -22,6 +23,11 @@ vi.mock('./plugins/loader', async (original) => ({ ...(await original<object>())
 vi.mock('./views/Dashboard', () => ({ Dashboard: () => null }))
 vi.mock('./views/SpacesPage', () => ({ SpacesPage: () => null }))
 vi.mock('./views/Note', () => ({ Note: () => null }))
+vi.mock('./views/PdfViewer', () => ({
+  PdfViewer: ({ path, initialPage, openRequest }: { path: string; initialPage?: number; openRequest?: number }) => (
+    <figure data-request={openRequest}>{`${path} at ${initialPage ?? 'the last page read'}`}</figure>
+  )
+}))
 
 const space: Space = { color: 'sky', pattern: 'dots', groups: [] }
 const result: ImportedIntoFolder = { kind: 'space', name: 'Course', into: '', folder: 'Course', isSpace: true, deckIds: [], cards: 0, stayed: 0, undoToken: 7, skipped: [] }
@@ -80,7 +86,7 @@ it('shows an imported space as a space at once, and keeps it when another space 
 
 it('takes an imported space back with one undo and the folder, also from what the window shows', async () => {
   await importSpace()
-  const undo = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!
+  const undo = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!
   await act(() => Promise.resolve(undo.click()))
   expect(undoChange).toHaveBeenCalledExactlyOnceWith(7)
   expect(deleteNote).toHaveBeenCalledExactlyOnceWith('Course')
@@ -126,6 +132,46 @@ it('tells an open plug-in panel which page and space the user is in', async () =
 
   await act(() => Promise.resolve(sidebar.onOpenNote('Elsewhere.md')))
   expect(view()).toMatchObject({ kind: 'note', path: 'Elsewhere.md', space: null })
+  act(() => registry.clear())
+})
+
+it('opens notes, PDFs and folders for a plug-in in the pages of the app', async () => {
+  let app!: PluginHost
+  Object.assign(window.api, {
+    noteTree: () => Promise.resolve([]),
+    noteFiles: () => Promise.resolve([]),
+    pdfList: () => Promise.resolve([]),
+    getFolderOptions: () => Promise.resolve({ newPerDay: null, reviewsPerDay: null })
+  })
+  act(() =>
+    registrationsFor('course', ['panel'], registry).panel({
+      id: 'course',
+      title: 'Course',
+      icon: null,
+      render: ({ host: given }) => {
+        app = given
+        return null
+      }
+    })
+  )
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Open Course"]')!.click())
+  const settle = (open: () => void): Promise<void> => act(async () => {
+    open()
+    await vi.dynamicImportSettled()
+  })
+  await settle(() => app.openPdf('Old/Slides.pdf', 3))
+  expect(app.view).toMatchObject({ kind: 'pdf', path: 'Old/Slides.pdf', space: 'Old' })
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Slides.pdf at 3')
+  const firstRequest = host.querySelector('figure')!.dataset.request
+  await settle(() => app.openPdf('Old/Slides.pdf', 3))
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Slides.pdf at 3')
+  expect(host.querySelector('figure')!.dataset.request).not.toBe(firstRequest)
+  await settle(() => app.openPdf('Old/Exercises.pdf'))
+  expect(host.querySelector('figure')!.textContent).toBe('Old/Exercises.pdf at the last page read')
+  await settle(() => app.openNote('Old/Cells.md'))
+  expect(app.view).toMatchObject({ kind: 'note', path: 'Old/Cells.md' })
+  await settle(() => app.openFolder('Elsewhere'))
+  expect(app.view).toMatchObject({ kind: 'folder', path: 'Elsewhere', space: null })
   act(() => registry.clear())
 })
 
@@ -210,6 +256,51 @@ it('makes the folder and the space of the sidebar’s New space only when it is 
   expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
 
+it('gives a plug-in its value once the space is made, and keeps the space when the plug-in fails', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  Object.assign(window.api, { createNoteFolder: (_parent: string, name: string) => Promise.resolve(name), noteTree: () => Promise.resolve([]), pdfList: () => Promise.resolve([]), noteFiles: () => Promise.resolve([]) })
+  let spacesThen: unknown
+  let viewThen: unknown
+  const onCreated = vi.fn((_created: { path: string; value: unknown }, app: PluginHost): Promise<void> => {
+    spacesThen = stored.spaces
+    viewThen = app.view
+    return Promise.reject(new Error('no such course'))
+  })
+  registrationsFor('school', ['space.setup'], registry).spaceSetup({
+    id: 'course',
+    title: 'Course',
+    render: ({ onChange }) => <button onClick={() => onChange(42)}>Pick 42</button>,
+    onCreated
+  })
+  const settle = (change: () => void): Promise<void> =>
+    act(async () => {
+      change()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  const press = (label: string): Promise<void> =>
+    settle(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label || b.getAttribute('aria-label') === label)!.click())
+  await settle(() => sidebar.onOpenNote('Old/Cells.md'))
+  await settle(() => sidebar.onNewSpace!())
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Space name"]')!
+  act(() => {
+    Reflect.set(HTMLInputElement.prototype, 'value', 'Physics', input)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await press('Step 6: Plug-ins')
+  await press('Pick 42')
+  expect(onCreated).not.toHaveBeenCalled()
+  await press('Create space')
+  registry.removePlugin('school')
+  expect(onCreated).toHaveBeenCalledOnce()
+  expect(onCreated.mock.calls[0][0]).toEqual({ path: 'Physics', value: 42 })
+  expect(spacesThen).toHaveProperty(['Physics'])
+  expect(viewThen).toMatchObject({ kind: 'folder', path: 'Physics', space: 'Physics' })
+  expect(stored.spaces).toHaveProperty(['Physics'])
+  expect(sidebar.activeFolder).toBe('Physics')
+  expect(document.body.textContent).toContain('school: no such course')
+  logged.mockRestore()
+})
+
 it('shows a space in the background of a plug-in while the plug-in is on, and in its own color otherwise', async () => {
   const backgrounds = [{ id: 'stars', label: 'Night stars', light: { background: '#eef0ff', ink: '#4b4fa833' }, dark: { background: '#14162e', ink: '#c9ccff40' } }]
   const listeners = new Set<() => void>()
@@ -236,6 +327,13 @@ it('shows a space in the background of a plug-in while the plug-in is on, and in
   })
   expect(content.style.getPropertyValue('--own-light')).toBe('')
   expect(content.className).toContain('color-sky')
+})
+
+it('keeps its messages outside the page, which a dialog can make inert', async () => {
+  await importSpace()
+  const message = document.querySelector('.toast')!
+  expect(message.closest('.toast-region')).not.toBeNull()
+  expect(host.contains(message)).toBe(false)
 })
 
 it('follows a space that moves right after it arrived, though the caller has an older window state', async () => {
