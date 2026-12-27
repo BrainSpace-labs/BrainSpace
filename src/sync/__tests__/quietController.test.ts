@@ -6,6 +6,7 @@ import { Store } from '../../main/db'
 import { DiskLibrary } from '../../main/library'
 import { MediaStore } from '../../main/media'
 import { Notes } from '../../main/notes'
+import { PdfAnnotations } from '../../main/pdfAnnotations'
 import { Service } from '../../main/service'
 import { SyncController } from '../../main/sync'
 import { DEFAULT_SPACE_DEFAULTS, generateSpace } from '../../shared/spaces'
@@ -24,6 +25,7 @@ let now: number
 let isLive: boolean
 let server: FakeSpaceServer
 let sync: SyncController
+let store: Store
 let service: Service
 let say: (kind: string, data?: string) => void
 let followed: (readonly string[] | null)[]
@@ -66,7 +68,7 @@ beforeEach(async () => {
     listed++
     return list.call(this)
   })
-  const store = new Store(join(dir, 'ada.db'))
+  store = new Store(join(dir, 'ada.db'))
   service = new Service(store)
   const notes = new Notes(join(dir, 'notes'))
   mkdirSync(notes.root, { recursive: true })
@@ -95,6 +97,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await sync.stop()
+  store.close()
   vi.restoreAllMocks()
   if (isLiveBefore) Object.defineProperty(ServerTransport.prototype, 'isLive', isLiveBefore)
   rmSync(dir, { recursive: true, force: true })
@@ -141,6 +144,18 @@ it('asks only once an hour while the socket is open', async () => {
   expect(listed).toBe(1)
 })
 
+it('reads everything once an hour, also when it synced for something else in between', async () => {
+  const refresh = vi.spyOn(ServerTransport.prototype, 'refresh')
+  now += LIVE_INTERVAL_MS - MINUTE
+  say('doc', space())
+  await sleep(300)
+  expect([listed, refresh.mock.calls.length]).toEqual([1, 0])
+  now += MINUTE
+  tick()
+  await sleep(300)
+  expect([listed, refresh.mock.calls.length]).toEqual([2, 1])
+})
+
 it('reads everything when asked to sync, not when told of a change', async () => {
   const refresh = vi.spyOn(ServerTransport.prototype, 'refresh')
   say('doc', space())
@@ -171,6 +186,15 @@ it('sends an edit of an open space within a second or so', async () => {
   const { id } = service.createDeck('Rings', null)
   service.addCard({ deckId: id, front: 'q', back: 'a', tags: '' })
   await vi.waitFor(() => expect(server.requests.some(({ line }) => line.startsWith('POST') && line.endsWith('/updates'))).toBe(true), 2000)
+})
+
+it('sends the first comment on a PDF at once, also of a space that is not open', async () => {
+  write('Algebra/Slides.pdf', 'pdf')
+  await sync.now()
+  await quiet()
+  new PdfAnnotations(new Notes(join(dir, 'notes'))).add('Algebra/Slides.pdf', { page: 1, kind: 'note', color: 'yellow', rects: [], quote: '', comment: 'Test' })
+  sync.libraryTouched()
+  await vi.waitFor(() => expect(requests(`${space()}/updates`)).toBeGreaterThan(0), 1000)
 })
 
 it('reads the members again only when they changed', async () => {

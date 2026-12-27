@@ -26,6 +26,7 @@ export const EXTENSION_POINTS = {
   'menu.item': 'An item in the app’s Plug-ins menu, with an optional shortcut',
   theme: 'A color theme to choose in Settings',
   'space.background': 'A background to choose for a space',
+  'space.setup': 'A part of the steps for making a space',
   // the main process: a plug-in's script answers these
   'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
@@ -666,4 +667,12 @@ export interface InstallPreview {
   installed: { version: string; permissions: Permission[] } | null
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
+}
+
+export interface OfferedPluginBlock {
+  pluginId: string
+  pluginName: string
+  id: string
+  title: string
+  description?: string
 }

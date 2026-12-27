@@ -54,6 +54,7 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `card.type` | window | a card type of its own: how a card is asked and, optionally, edited (1.11) |
 | `graph.view` | window | another view of the card graph, next to the built-in one (1.13) |
 | `stats.block` | window | a block inside the dashboard's Statistics section, with the statistics as data (1.14); unlike `dashboard.block` |
+| `space.setup` | window | a part of the steps for making a space, told when the space is made (1.17) |
 | `settings` | window | a plug-in's own settings section |
 | `theme` | manifest only | color themes, chosen in Settings › Appearance (1.12) |
 | `space.background` | manifest only | backgrounds to choose for a space (1.16) |
@@ -465,6 +466,38 @@ consist only of `spaceBackgrounds`). This is a complete plug-in, `plugin.json` a
   setting a color or pattern through them removes it. Anything else in a value makes the manifest invalid; the rules
   are in `src/shared/pluginBackgrounds.ts`.
 
+### 1.17 Taking part in making a space
+
+A plug-in can ask something while a space is made, for example which course the space belongs to, and act on the answer
+once the space is there.
+
+- **Declare:** `space.setup` in `extends`, and a `ui` module. BrainSpace 0.4.1 and older do not know the point and refuse
+  a plug-in that declares it.
+- **Register:**
+
+  ```tsx
+  api.register.spaceSetup({
+    id: 'course',
+    title: 'Course',
+    render: ({ host, name, value, onChange }) => <CoursePicker value={value} onChange={onChange} />,
+    onCreated: ({ path, value }, host) => link(path, value)
+  })
+  ```
+
+- **In the app:** while at least one part is registered, the steps for a new space, and for making a folder a space, end
+  with the step **Plug-ins**. It shows every part under its `title`. Without one the step is not there.
+- **`render`:** `name` is the name of the space as typed so far, or that of the folder. `value` is what the part last gave
+  to `onChange`, `undefined` at first; the app keeps it when the user goes to another step and back. `onChange(undefined)`
+  takes a choice back. A part cannot stop the space from being made: the user can leave it empty, or never see it by
+  choosing **Skip and create**. So ask for nothing the plug-in cannot do without.
+- **`onCreated`:** called once, after the folder is made, the space is stored and its daily goal is set, with the `path` of
+  the space in the notes folder (`Uni/Physics`) and the `value`. It is not called when the value is `undefined`, or when the
+  space is not made. It may return a promise, which the app does not wait for. An error is shown as a message with the
+  plug-in's name; the space stays as it is.
+- **When a part throws:** the error box takes its place, its value is dropped, and the space can still be made.
+- **Keys and pop-ups:** Enter in a part is the part's own. Selects and other pop-ups a plug-in bundles work in the step,
+  and Escape closes the pop-up first while the focus is in it.
+
 ## 2. Security and trust
 
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
@@ -622,7 +655,7 @@ when the app changes; keep such use small and in one place.
 | `page` | `register.page` | `{ id, title, icon?, hidesPanel?, render({ host, params }) }`; open it with `host.openPage(id, params)`; `hidesPanel` is the id of a panel of yours that shows the same, whose button is hidden while the page is open |
 | `nav` | `register.nav` | `{ id, label, icon?, pageId, params?, placement? }`: a sidebar entry that opens one of your pages; it goes into the sidebar's **Plug-ins** section, or below **Card graph** with `placement: 'main'` (for a page people open as often as the app's own) |
 | `panel` | `register.panel` | `{ id, title, icon, render({ host, request, requestId, close }) }`; the top bar gets a toggle button; `host.openPanel(id, request)` opens it with a request |
-| `dashboard.block` | `register.dashboardBlock` | `{ id, title, render({ host, deck, deckIds, groupDeckIds, version }) }`; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
+| `dashboard.block` | `register.dashboardBlock` | `{ id, title, description?, preview?, render({ host, deck, deckIds, groupDeckIds, version }) }`; `description` is a sentence for the **Add widget** dialog of a space, and `preview` the address of a picture shown there when the user points at the widget (import a small image file, which the build puts into the bundle as a `data:` address; the app loads no pictures from the web). An app older than these two ignores them; a user can also add it to a group of a space, where `deckIds` are the decks of the space and `groupDeckIds` those of the group (both null elsewhere, `deck` null in a space); `version` goes up each time the app reloads its data, such as after studying |
 | `deck.action` | `register.deckAction` | `{ id, label, icon?, title?, visible?(deck), disabled?(deck), onClick(deck, host) }` (`deck` is null on "All decks") |
 | `deck.menu` | `register.deckMenu` | `{ id, label, visible?(deck), onClick(deck, host) }` |
 | `card.menu` | `register.cardMenu` | `{ id, label, onClick(card, host) }` |
@@ -634,6 +667,7 @@ when the app changes; keep such use small and in one place.
 | `card.type` | `register.cardType` | `{ id, label, render({ card, data, host, onAnswer }), edit?({ data, onChange, host }) }` for a type declared in `cardTypes`; `onAnswer({ verdict: 'right' \| 'partly' \| 'wrong', detail? })` (1.11) |
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
+| `space.setup` | `register.spaceSetup` | `{ id, title, render({ host, name, value, onChange }), onCreated({ path, value }, host) }`: a part of the last step of making a space; `onCreated` gets the chosen value once the space is made (1.17) |
 
 `host.view` says where the user is, and changes as they move. A panel can use it to follow them:
 
@@ -646,6 +680,17 @@ when the app changes; keep such use small and in one place.
 | `card` | on the study page `{ id, answerShown, reversed }`, else null. While `answerShown` is false, do not show or send the hidden side: the back, or the front when `reversed` is true |
 
 It is missing in BrainSpace 0.4.0 and older.
+
+`host` also opens what is in the notes folder, by its path there (`Uni/Physics/Slides.pdf`), in the app's own pages:
+
+| Function | Opens |
+| --- | --- |
+| `openNote(path)` | the note in the editor |
+| `openPdf(path, pageNumber?)` | the PDF in the app's viewer, at the page last read when `pageNumber` is left out |
+| `openFolder(path)` | the folder, or the space when the folder is one |
+
+They are missing in BrainSpace 0.4.1 and older, so check for them (`host.openPdf?.(path)`). To put a file there first, use
+`api.app.saveNoteFile(folder, name, blob)`, which resolves with its path.
 
 **Script** (a handler with the point's name in `serve`; the checks refuse a declared point without a handler):
 
@@ -685,9 +730,11 @@ checks):
    `originalRating`. Its `suspended` tells whether the card was suspended, by the app's own leech rule or by a plug-in
    in step 5.
 
-A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its answer is left out and the others carry on. Undo takes back
-the answer (with the rating that was recorded) and the due date, but not a suspension by a plug-in: the card stays
-suspended until the user unsuspends it.
+A plug-in that fails, is too slow (about 2 seconds) or answers with something the app cannot use earns a strike; its
+answer is left out and the others carry on. One that is too slow is not asked again during the same answer, so it delays
+an answer once and earns one strike; at the next answer it is asked again. Undo takes back the answer (with the rating
+that was recorded) and the due date, but not a suspension by a plug-in: the card stays suspended until the user
+unsuspends it.
 
 **What an import may carry.** `import.format` answers with cards that all have a non-empty `front` and `back`
 (otherwise the import fails) and optionally `tags` (a string), `variants`, `progress`, and a list of `images`. What is
@@ -913,7 +960,8 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   and `statsBlocks` declare (an id that is not declared fails the load), as described in 1.11, 1.13 and 1.14. Each
   part sits in an error boundary like the others.
 - A window module that throws in `activate`, loads slowly (20 seconds) or registers a point it did not declare fails
-  the window check and the plug-in is turned off with that message.
+  the window check and the plug-in is turned off with that message. The 20 seconds start once the window has loaded the
+  plug-ins it requires.
 
 ### 4.7 Build, install, reload, pack
 
