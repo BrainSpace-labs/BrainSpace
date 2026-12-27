@@ -110,6 +110,7 @@ import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplate
 import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
+import { MissingPlugin } from './MissingPlugin'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
 import { ShareSpaceItem, SpaceMembers } from './SharedSpaceEntry'
 import { WorkerMark } from './SpaceActivityEntry'
@@ -316,6 +317,7 @@ export function SpaceView({
   onStudyDeck = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
+  onOpenPlugins,
   onCardsChanged = () => {},
   onDeleteDeck = () => {},
   onExportDeck = () => {},
@@ -367,6 +369,7 @@ export function SpaceView({
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Opens the card graph of the space's decks. */
   onGraph?: (deckIds: number[]) => void
+  onOpenPlugins?: () => void
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
   /** Asks to delete a deck, with its cards. */
@@ -1668,7 +1671,7 @@ export function SpaceView({
       case 'exam':
         return shownExam(m, folder, calendarEvents, toLocalDate(new Date()))?.event.title || m.title || 'Exam'
       case 'plugin':
-        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? m.title ?? 'Plug-in widget'
     }
   }
 
@@ -1854,7 +1857,7 @@ export function SpaceView({
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
-          <p className="muted small">Its plug-in is off. The widget comes back when it is on.</p>
+          <MissingPlugin pluginId={m.pluginId} pluginName={m.pluginName} onOpenPlugins={onOpenPlugins} />
         )
     }
   }
@@ -2256,7 +2259,7 @@ export function SpaceView({
             title: b.title,
             description: b.description ?? 'Its plug-in gives no description.',
             preview: b.preview,
-            add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
+            add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id, title: b.title, pluginName: pluginName(b.pluginId) }
           }))}
           onGroup={(group) => setAdding({ group })}
           onCreate={(kind, title) => {
