@@ -207,6 +207,20 @@ describe('a plug-in whose files change', () => {
     expect(await manager.stage(join(pluginsDir(), 'fake-hooks'))).toMatchObject(expected)
   })
 
+  it('shows the full access that is new since the user last agreed', async () => {
+    const dir = source('ui-only')
+    writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ api: 2, id: 'ui-only', name: 'Only a script', version: '1.0.0', main: 'main.mjs', extends: [], permissions: ['cards.read'] }))
+    writeFileSync(join(dir, 'main.mjs'), '')
+    await manager.stage(dir).then(({ token }) => manager.installStaged(token))
+    changeManifest('ui-only', { version: '1.1.0', api: 1, permissions: [] })
+    await poll()
+    expect(await manager.review('ui-only')).toMatchObject({ installed: { version: '1.0.0', permissions: ['cards.read'] }, newFullAccess: true })
+    await agree('ui-only')
+    changeManifest('ui-only', { version: '1.2.0' })
+    await poll()
+    expect(await manager.review('ui-only')).toMatchObject({ installed: { version: '1.1.0' }, newFullAccess: false })
+  })
+
   it('does not start its script or give the window its module between the change and the next look', async () => {
     await install('fake-hooks')
     append('fake-hooks', 'ui/module.js')

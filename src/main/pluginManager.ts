@@ -10,7 +10,6 @@ import {
   type ExtensionPoint,
   type InstallPreview,
   type InstallResult,
-  type Permission,
   type PluginCheck,
   type PluginInfo,
   type PluginManifest,
@@ -18,6 +17,8 @@ import {
   type PluginStatus,
   type PluginUiSource,
   appTooOld,
+  grantedPermissions,
+  hasFullAccess,
   parseManifest
 } from '../shared/plugins'
 import { acceptedShortcuts, menuItemKey } from '../shared/pluginShortcuts'
@@ -119,11 +120,12 @@ interface Review {
 const HELD = 'It was copied in or changed outside BrainSpace and does not run until you agree to it in the plug-in manager'
 const CHANGED_AGAIN = 'The files of this plug-in changed again. Close this and review it once more.'
 
+const accessOf = ({ api, permissions, main, ui }: PluginManifest) => ({ api, permissions, hasBackend: !!main, hasUi: !!ui })
+
 const agreementTo = (dir: string, manifest: PluginManifest): PluginAgreement => ({
   hash: contentHash(dir, manifest),
-  api: manifest.api,
   version: manifest.version,
-  permissions: manifest.permissions
+  ...accessOf(manifest)
 })
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -654,7 +656,7 @@ export class PluginManager implements Hooks {
       const hash = contentHash(entry.dir, entry.plugin.manifest)
       const manifest = readManifest(entry.dir)
       const token = randomUUID()
-      this.reviews.set(token, { id, agreement: { hash, api: manifest.api, version: manifest.version, permissions: manifest.permissions } })
+      this.reviews.set(token, { id, agreement: { hash, version: manifest.version, ...accessOf(manifest) } })
       return { ...this.previewOf(token, manifest), inPlace: true }
     })
   }
@@ -823,6 +825,8 @@ export class PluginManager implements Hooks {
     const { id, keepAlive } = plugin.manifest
     const entry = this.entries.get(id)!
     const host = hostHandler(id, {
+      api: plugin.manifest.api,
+      permissions: plugin.manifest.permissions,
       handlers: this.o.handlers,
       settings: this.settings,
       mediaDir: this.o.mediaDir,
@@ -1084,8 +1088,9 @@ export class PluginManager implements Hooks {
 
   private previewOf(token: string, manifest: PluginManifest): InstallPreview {
     const entry = this.entries.get(manifest.id)
-    const current = entry?.held ? this.state.get(manifest.id)?.agreed : entry?.plugin?.manifest
-    const before: Permission[] = current?.permissions ?? []
+    const installed = entry?.plugin?.manifest
+    const current = entry?.held ? this.state.get(manifest.id)?.agreed : installed && { version: installed.version, ...accessOf(installed) }
+    const before = current ? grantedPermissions(current) : []
     return {
       token,
       id: manifest.id,
@@ -1093,12 +1098,14 @@ export class PluginManager implements Hooks {
       version: manifest.version,
       author: manifest.author,
       description: manifest.description,
+      api: manifest.api,
       permissions: manifest.permissions,
       extends: manifest.extends,
       hasBackend: !!manifest.main,
       hasUi: !!manifest.ui,
-      installed: current ? { version: current.version, permissions: before } : null,
-      newPermissions: manifest.permissions.filter((p) => !before.includes(p))
+      installed: current ? { version: current.version, permissions: current.permissions } : null,
+      newPermissions: manifest.permissions.filter((p) => !before.includes(p)),
+      newFullAccess: hasFullAccess(accessOf(manifest)) && !(current && hasFullAccess(current))
     }
   }
 
@@ -1225,6 +1232,7 @@ export class PluginManager implements Hooks {
       author: m?.author ?? '',
       description: m?.description ?? entry.problem ?? '',
       icon: m?.icon ? iconAddress(join(entry.dir, m.icon)) : null,
+      api: m?.api ?? 0,
       extends: m?.extends ?? [],
       permissions: m?.permissions ?? [],
       enabled,

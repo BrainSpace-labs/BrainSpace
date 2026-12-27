@@ -7,8 +7,9 @@ See the issue "Plug-ins" for the requirements. This file holds the contract the 
 A folder (or a `.bsplugin` zip with `plugin.json` at its top) installed into `<data dir>/plugins/<id>/`. Its data (settings,
 files) is in `<data dir>/plugin-data/<id>/`, apart from its code: an update replaces the code, an uninstall may also remove
 the data. `plugin.json` is parsed by `parseManifest` in `src/shared/plugins.ts` (`extends` names what it hooks into,
-`permissions` what it says it does (a declaration the app shows but does not enforce), `main` its script, `ui` its window
-module, `requires` the ids of plug-ins that must be running before it (at most 10), `exports` the script handlers those
+`permissions` what it may do (from api 2, the `cards.*`, `notes.*` and `mcp` calls of its script to the app are enforced;
+`network`, `files` and `programs` are statements the app shows but does not enforce), `main` its script, `ui` its window
+module (not limited by the permissions yet), `requires` the ids of plug-ins that must be running before it (at most 10), `exports` the script handlers those
 plug-ins may call (at most 50 names), `menuItems` its menu items: `{ id, label, shortcut? }`, at most 20, `id` of
 `a-z`, `0-9` and `-` starting with a letter, `label` at most 60 characters, `shortcut` an accelerator as below).
 `menuItems` implies the point `menu.item`. Further fields: `cardTypes` (`{ id, label }`, at most 10, `id` of `^[a-z][a-z0-9-]{0,39}$`, `label` at most 60 characters, needs `ui`, implies `card.type`), `themes`
@@ -167,8 +168,8 @@ and `themes` (`{ id, label }`).
 `plugin:call(id, name, args)`; `plugin:settings(id)`; `plugin:setSetting(id, key, value)`; `plugin:setEnabled(id, on)`;
 `plugin:reload(id)`; `plugin:uninstall(id, removeData)`; installing takes two steps: `plugin:stage()` (a file the user picks)
 or `plugin:stageFolder()` (a folder) unpack the plug-in into a staging folder and return what the manager shows in its
-confirmation (name, version, author, description, what it hooks into, what it declares, for an update the newly declared
-permissions) with a `token`, or null when the user cancelled; nothing of the plug-in runs yet. Then `plugin:install(token)` installs, checks and starts it →
+confirmation (name, version, author, description, what it hooks into, what it declares, for an update the permissions and the
+full access it gains) with a `token`, or null when the user cancelled; nothing of the plug-in runs yet. Then `plugin:install(token)` installs, checks and starts it →
 `InstallResult`, or `plugin:discardStaged(token)` throws the staged copy away. `plugin:review(id)` returns the same information, with `inPlace: true`, for an installed plug-in whose status is `unconfirmed`; its token goes to the same two channels. `plugin:developerMode()` and `plugin:setDeveloperMode(on)` read and set the switch that turns this question off. `plugin:notices()`; `plugin:dismissNotice(id)`; `data:importPlugin(pluginId, formatId, deckId)` and
 `data:exportPlugin(pluginId, formatId, deckId | null)` → `ImportResult | ExportResult | null`. `app:event(name, payload)`
 reports `deck.opened`, `folder.opened` or `study.ended` to the plug-ins; any other name or an invalid payload is an error, and the channel

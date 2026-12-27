@@ -21,6 +21,7 @@ const failed: PluginInfo = {
   version: '1.2.0',
   author: 'Ada',
   description: 'Study by voice.',
+  api: 1,
   icon: null,
   extends: ['page', 'deck.action'],
   permissions: ['network'],
@@ -62,12 +63,14 @@ const preview: InstallPreview = {
   version: '1.3.0',
   author: 'Ada',
   description: 'Study by voice.',
+  api: 1,
   permissions: ['cards', 'network'],
   extends: ['page'],
   hasBackend: true,
   hasUi: true,
   installed: { version: '1.2.0', permissions: ['cards'] },
-  newPermissions: ['network']
+  newPermissions: ['network'],
+  newFullAccess: false
 }
 const installed: InstallResult = { id: 'voice', name: 'Voice quiz', version: '1.3.0', updated: true, previousVersion: '1.2.0', ok: true }
 
@@ -135,7 +138,7 @@ describe('the plug-in manager', () => {
     expect(text).toContain('A page of its own, for example a new study mode')
     expect(text).toContain('A button on the deck dashboard')
     expect(text).toContain('Says it connects to the internet')
-    expect(text).toContain('What it says it does')
+    expect(text).toContain('Says it also')
     expect(text).toContain('BrainSpace does not check or limit it')
     expect(text).toContain('not harmful ones')
     expect(text).toContain('Turned off: failed its check')
@@ -178,7 +181,7 @@ describe('the plug-in manager', () => {
     const dialog = document.querySelector('[role="dialog"]')!
     expect(dialog.textContent).toContain('Run Voice quiz 1.3.0?')
     expect(dialog.textContent).toContain('changed outside BrainSpace since you agreed to version 1.2.0')
-    expect(dialog.textContent).toContain('Newly declared: Says it connects to the internet')
+    expect(dialog.textContent).toContain('New in this version: Says it connects to the internet')
     expect(api.pluginInstall).not.toHaveBeenCalled()
     await act(() => Promise.resolve(button('Agree and run').click()))
     expect(api.pluginInstall).toHaveBeenCalledWith('abc123')
@@ -305,10 +308,58 @@ describe('the plug-in manager', () => {
     })
   })
 
+  it('tells the enforced permissions of an api 2 plug-in apart from what it only says', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, permissions: ['cards.read', 'cards.delete', 'network'] }])
+    await show()
+    const text = host.textContent ?? ''
+    expect(text).toContain('May do in BrainSpace')
+    expect(text).toContain('Read your decks and cards')
+    expect(text).toContain('Delete your decks and cards')
+    expect(text).toContain('Says it also')
+    expect(text).toContain('Says it connects to the internet')
+    expect(text).toContain('Full access to the decks, cards and notes in BrainSpace.')
+    expect(text).toContain('Its window part is not limited yet. These permissions apply to its script only:')
+  })
+
+  it('says that an api 1 plug-in has full access to the decks, cards and notes, and no check note', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, permissions: ['cards', 'network'] }])
+    await show()
+    expect(host.textContent).toContain('Full access to the decks, cards and notes in BrainSpace.')
+    expect(host.textContent).not.toContain('Checked by BrainSpace')
+  })
+
+  it('says that an api 2 plug-in without any code may do nothing, whatever it declares', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, hasUi: false, hasBackend: false, permissions: ['cards.read', 'network'] }])
+    await show()
+    const block = [...host.querySelectorAll('h4')].find((h) => h.textContent === 'May do in BrainSpace')!.parentElement!
+    expect(block.textContent).toBe('May do in BrainSpaceNothing')
+  })
+
+  it('does not say that a plug-in without any code has full access', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, hasUi: false, hasBackend: false, permissions: [] }])
+    await show()
+    expect(host.textContent).toContain('May do in BrainSpace')
+    expect(host.textContent).not.toContain('Full access')
+  })
+
+  it('says that an api 2 plug-in without a window part is refused other calls, and what it could still do', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 2, hasUi: false, permissions: ['cards.read'] }])
+    await show()
+    expect(host.textContent).toContain('BrainSpace refuses other calls of its script. The plug-in is still a program and could read BrainSpace’s files directly.')
+    expect(host.textContent).not.toContain('Its window part is not limited yet')
+  })
+
+  it('shows no permission block for a plug-in whose manifest cannot be read', async () => {
+    api.plugins.mockResolvedValue([{ ...failed, api: 0, permissions: [] }])
+    await show()
+    expect(host.textContent).not.toContain('May do in BrainSpace')
+    expect(host.textContent).not.toContain('Says it also')
+  })
+
   it('says that a plug-in without declared permissions is not thereby limited', async () => {
     api.plugins.mockResolvedValue([{ ...failed, permissions: [] }])
     await show()
-    expect(host.textContent).toContain('Declares nothing (not checked)')
+    expect(host.textContent).toContain('Declares nothing')
     expect(host.textContent).not.toContain('Nothing beyond its own parts of the app')
   })
 
@@ -330,12 +381,38 @@ describe('the plug-in manager', () => {
       expect(text).toContain('Study by voice.')
       expect(text).toContain('A plug-in is a program. It can do anything you can do on this computer')
       expect(text).toContain('Install it only if you trust who made it. BrainSpace cannot check that.')
-      expect(text).toContain('What the plug-in says it does (not checked by BrainSpace)')
+      expect(text).toContain('What the plug-in can do')
       expect(text).toContain('A page of its own, for example a new study mode')
       expect(text).toContain('Says it reads and changes your decks and cards, and may read notes and write over their text')
       expect(text).toContain('Update from 1.2.0 to 1.3.0')
-      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('Newly declared: Says it connects to the internet')
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Says it connects to the internet')
       expect(api.pluginInstall).not.toHaveBeenCalled()
+    })
+
+    it('tells the enforced permissions of an api 2 plug-in from what it only says', async () => {
+      api.pluginStage.mockResolvedValue({ ...preview, api: 2, permissions: ['cards.read', 'network'], installed: { version: '1.2.0', permissions: ['cards'] }, newPermissions: ['network'] })
+      await choose()
+      const text = dialog().textContent ?? ''
+      expect(text).toContain('May do in BrainSpace')
+      expect(text).toContain('Read your decks and cards')
+      expect(text).toContain('Says it also')
+      expect(text).toContain('Says it connects to the internet')
+      expect(text).toContain('Full access to the decks, cards and notes in BrainSpace.')
+      expect(text).toContain('Its window part is not limited yet. These permissions apply to its script only:')
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Says it connects to the internet')
+    })
+
+    it('says that an api 1 plug-in has full access to the decks, cards and notes', async () => {
+      api.pluginStage.mockResolvedValue(preview)
+      await choose()
+      expect(dialog().textContent).toContain('Full access to the decks, cards and notes in BrainSpace.')
+      expect(dialog().textContent).not.toContain('Checked by BrainSpace')
+    })
+
+    it('says that an update gains full access', async () => {
+      api.pluginStage.mockResolvedValue({ ...preview, newPermissions: [], newFullAccess: true })
+      await choose()
+      expect(dialog().querySelector('[class*="newlyDeclared"]')!.textContent).toBe('New in this version: Full access to the decks, cards and notes in BrainSpace')
     })
 
     it('says so when there is no author, and marks nothing as new for a plug-in that is not an update', async () => {
