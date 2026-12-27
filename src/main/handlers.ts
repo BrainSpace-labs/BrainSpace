@@ -31,6 +31,9 @@ import { PluginRegistry } from './pluginRegistry'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
+import type { LiveStep } from '../shared/liveNotes'
+import { findJoinLink, SHARED_SPACES_SETTING, type MemberRole, type SharedSpaceLinkInput } from '../shared/sharedSpaces'
+import type { ActivityQuery } from '../shared/spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { checkForUpdateIfOn } from './updateCheck'
@@ -158,7 +161,7 @@ export function ankiImporter(store: Store, media: MediaStore, emit: (name: strin
 
 /** Connects the UI to the service (shared with the MCP server, so undo works across both). */
 export function createHandlers(
-  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, importAnki, importInto }: {
+  { service, store, media, mcp, hooks, plugins, sync, graphMethods, mediaBase, takeOpenedFile, takeOpenedLink, importAnki, importInto }: {
     service: Service
     store: Store
     media: MediaStore
@@ -172,6 +175,7 @@ export function createHandlers(
     mediaBase: string
     /** The deck file opened in Finder that the window has not taken yet, if any; taking it clears it. */
     takeOpenedFile: () => string | null
+    takeOpenedLink: () => string | null
     /** Imports an Anki package, one at a time (see `ankiImporter`). */
     importAnki: (file: string) => Promise<ImportResult>
     /** Imports a file into a folder: a deck file, a space file or an Anki package. */
@@ -236,7 +240,7 @@ export function createHandlers(
   handle('mcp:configure', (change: Partial<McpConfig>) => mcp.configure(change))
   handle('mcp:newToken', () => mcp.configure({ token: newToken() }))
   handle('settings:set', (key: string, value: unknown) => {
-    if (key === SYNC_SETTING || key === APPLE_CALENDAR_SETTING) throw new Error('This setting cannot be changed from the window')
+    if (key === SYNC_SETTING || key === APPLE_CALENDAR_SETTING || key === SHARED_SPACES_SETTING) throw new Error('This setting cannot be changed from the window')
     service.setSetting(key, value)
   })
 
@@ -254,6 +258,7 @@ export function createHandlers(
   handle('sync:connect', (input: SyncConnect) => sync.connect(input))
   handle('sync:now', () => sync.now())
   handle('sync:setFiles', (on: boolean) => sync.setFiles(on))
+  handle('sync:sendHeldBack', () => sync.sendHeldBack())
   handle('sync:changePassword', (place: SyncPlace, password: string) => sync.changePassword(place, password))
   handle('sync:unlock', (place: SyncPlace, input: { password: string | null; webdavPassword: string | null }) => sync.unlock(place, input))
   handle('sync:disconnect', (place: SyncPlace) => sync.disconnect(place))
@@ -262,6 +267,7 @@ export function createHandlers(
   handle('sync:signInAgain', (how: 'window' | 'browser') => sync.signInAgain(how))
   handle('sync:stopSignIn', () => sync.stopSignIn())
   handle('sync:shareInfo', (deckId: number) => sync.shareInfo(deckId))
+  handle('sync:deckSharedAlone', (deckId: number) => sync.deckSharedAlone(deckId))
   handle('sync:sharePerson', (name: string) => sync.sharePerson(name))
   handle('sync:share', (deckId: number, name: string, role: Exclude<SyncRole, 'owner'>, confirmed: string, invite?: boolean) => sync.share(deckId, name, role, confirmed, invite))
   handle('sync:verifyMember', (deckId: number, name: string, verified: boolean, shown: string | null) => sync.verifyMember(deckId, name, verified, shown))
@@ -288,6 +294,33 @@ export function createHandlers(
   handle('sync:changeAccountPassword', (current: string, password: string) => sync.serverChangePassword(current, password))
   handle('sync:passwordLink', () => sync.serverPasswordLink())
   handle('sync:storage', () => sync.serverStorage())
+  handle('sharedSpaces:list', () => sync.sharedSpaces())
+  handle('sharedSpaces:info', (path: string, maySync?: boolean) => sync.sharedSpaceInfo(path, maySync))
+  handle('sharedSpaces:share', (path: string) => sync.shareSpace(path))
+  handle('sharedSpaces:person', (name: string) => sync.sharePerson(name))
+  handle('sharedSpaces:add', (path: string, name: string, role: MemberRole, confirmed: string) => sync.sharedSpaceAdd(path, name, role, confirmed))
+  handle('sharedSpaces:setRole', (path: string, name: string, role: MemberRole) => sync.sharedSpaceSetRole(path, name, role))
+  handle('sharedSpaces:verify', (path: string, name: string, verified: boolean, shown: string | null) => sync.sharedSpaceVerify(path, name, verified, shown))
+  handle('sharedSpaces:remove', (path: string, name: string) => sync.sharedSpaceRemove(path, name))
+  handle('sharedSpaces:createLink', (path: string, input: SharedSpaceLinkInput) => sync.sharedSpaceCreateLink(path, input))
+  handle('sharedSpaces:revokeLink', (path: string, id: string) => sync.sharedSpaceRevokeLink(path, id))
+  handle('sharedSpaces:openLink', (url: string) => sync.sharedSpaceOpenLink(url))
+  handle('sharedSpaces:join', (url: string) => sync.sharedSpaceJoin(url))
+  handle('sharedSpaces:lost', () => sync.sharedSpacesLost())
+  handle('sharedSpaces:takeBack', (doc: string) => sync.sharedSpaceTakeBack(doc))
+  handle('sharedSpaces:leave', (path: string) => sync.sharedSpaceLeave(path))
+  handle('sharedSpaces:here', (path: string) => sync.sharedSpaceHere(path))
+  handle('sharedSpaces:open', (path: string | null, beside?: string | null) => sync.sharedSpaceOpen(path, beside))
+  handle('spaceActivity:list', (space: string, query: ActivityQuery) => sync.spaceActivity(space, query))
+  handle('spaceActivity:seen', (space: string) => sync.spaceActivitySeen(space))
+  handle('spaceActivity:unseen', () => sync.spaceActivityUnseen())
+  handle('spaceActivity:workingOn', (space: string, item: { path: string } | { deckId: number } | null) => sync.spaceWorkingOn(space, item))
+  handle('spaceActivity:workers', (space: string) => sync.spaceWorkers(space))
+  handle('sharedSpaces:liveJoin', (path: string, text: string, base: string) => sync.liveNoteJoin(path, text, base))
+  handle('sharedSpaces:liveSync', (session: string, step: LiveStep) => sync.liveNoteSync(session, step))
+  handle('sharedSpaces:liveLeave', (session: string) => sync.liveNoteLeave(session))
+  handle('sharedSpaces:clipboardLink', () => findJoinLink(Utils.clipboardReadText() ?? ''))
+  handle('sharedSpaces:takeOpenedLink', () => takeOpenedLink())
 
   const registry = new PluginRegistry({ appVersion, url: process.env.BRAINSPACE_PLUGIN_REGISTRY })
   handle('plugin:list', () => plugins.list())
