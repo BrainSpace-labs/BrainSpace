@@ -835,6 +835,7 @@ export interface UpdateInfo {
   url: string
   security: boolean
   ready: boolean
+  installFailed?: boolean
 }
 
 /** A change an AI assistant made through BrainSpace's MCP server, for a note in the window. */

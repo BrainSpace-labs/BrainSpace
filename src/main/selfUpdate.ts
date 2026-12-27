@@ -30,11 +30,14 @@ export async function prepareUpdate(updater: SelfUpdater, version: string): Prom
   }
 }
 
-export async function applyUpdateAndQuit(updater: SelfUpdater, quit: () => void): Promise<void> {
+export async function applyUpdateAndQuit(updater: SelfUpdater, tellFailure: () => Promise<unknown>, quit: () => void): Promise<void> {
   try {
     await updater.applyUpdate()
+    const { error } = updater.updateInfo()
+    if (error) throw new Error(error)
   } catch (error) {
     console.error('installing the update failed', error)
+    await tellFailure().catch((e: unknown) => console.error('telling about the failed update failed', e))
   } finally {
     quit()
   }

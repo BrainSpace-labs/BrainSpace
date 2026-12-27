@@ -33,7 +33,7 @@ import type { Service } from './service'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../shared/sync'
 import { scrubBackup, SYNC_SETTING, type SyncController } from './sync'
 import { prepareUpdate } from './selfUpdate'
-import { checkForUpdateIfOn, checkForUpdateNow } from './updateCheck'
+import { checkForUpdateIfOn, checkForUpdateNow, takeFailedInstall } from './updateCheck'
 import { sampleReminder } from './reminders'
 import { confirmationText, readReminder } from '../shared/reminders'
 
@@ -195,7 +195,8 @@ export function createHandlers(
   const prepareRelease = (version: string): Promise<boolean> => prepareUpdate(Updater, version)
   handle('app:checkForUpdate', async () => {
     const current = await appVersion()
-    return current ? checkForUpdateIfOn(current, service, { prepare: prepareRelease }) : null
+    if (!current) return null
+    return takeFailedInstall(current, service) ?? checkForUpdateIfOn(current, service, { prepare: prepareRelease })
   })
   handle('app:checkForUpdateNow', async () => checkForUpdateNow(await appVersion(), service, { prepare: prepareRelease }))
 

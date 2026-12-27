@@ -11,6 +11,8 @@ export const CHECK_INTERVAL = 24 * 60 * 60 * 1000
 /** The setting that holds the answer of the last check. */
 export const UPDATE_CACHE_SETTING = 'updateCheckCache'
 
+export const UPDATE_INSTALL_SETTING = 'updateInstallStarted'
+
 /** What the app keeps of the latest release. */
 interface LatestRelease {
   tag: string
@@ -31,12 +33,15 @@ export interface ReleaseCache {
   write(cached: CachedRelease): void
 }
 
+function readRelease(stored: unknown): LatestRelease | null {
+  const { tag, url, security } = (stored ?? {}) as Partial<LatestRelease>
+  return typeof tag === 'string' && typeof url === 'string' && typeof security === 'boolean' ? { tag, url, security } : null
+}
+
 function readCache(stored: unknown): CachedRelease | null {
   const { checkedAt, etag, release } = (stored ?? {}) as Partial<CachedRelease>
   if (typeof checkedAt !== 'number') return null
-  const { tag, url, security } = release ?? ({} as Partial<LatestRelease>)
-  const kept = typeof tag === 'string' && typeof url === 'string' && typeof security === 'boolean' ? { tag, url, security } : null
-  return { checkedAt, etag: typeof etag === 'string' ? etag : null, release: kept }
+  return { checkedAt, etag: typeof etag === 'string' ? etag : null, release: readRelease(release) }
 }
 
 function parseRelease(json: { tag_name?: unknown; html_url?: unknown; body?: unknown }): LatestRelease | null {
@@ -72,9 +77,11 @@ async function latestRelease(cache: ReleaseCache, fetchJson: typeof fetch, now: 
 
 async function newerRelease(current: string, { tag, url, security }: LatestRelease, prepare: PrepareUpdate): Promise<UpdateInfo | null> {
   if (updateLevel(current, tag) === 'none') return null
-  const version = tag.replace(/^v/, '')
+  const version = versionOf(tag)
   return { version, url, security, ready: await prepare(version) }
 }
+
+const versionOf = (tag: string): string => tag.replace(/^v/, '')
 
 type PrepareUpdate = (version: string) => Promise<boolean>
 
@@ -116,6 +123,19 @@ const settingsCache = (store: SettingsStore): ReleaseCache => ({
   read: () => store.settings()[UPDATE_CACHE_SETTING],
   write: (cached) => store.setSetting(UPDATE_CACHE_SETTING, cached)
 })
+
+export function rememberInstall(store: SettingsStore): void {
+  const release = readCache(store.settings()[UPDATE_CACHE_SETTING])?.release ?? null
+  store.setSetting(UPDATE_INSTALL_SETTING, release)
+}
+
+export function takeFailedInstall(current: string, store: SettingsStore): UpdateInfo | null {
+  const started = readRelease(store.settings()[UPDATE_INSTALL_SETTING])
+  if (!started) return null
+  store.setSetting(UPDATE_INSTALL_SETTING, null)
+  if (updateLevel(current, started.tag) === 'none') return null
+  return { version: versionOf(started.tag), url: started.url, security: started.security, ready: false, installFailed: true }
+}
 
 /** `checkForUpdate` unless the user switched the check off in Settings, with the last answer kept in the settings. */
 export function checkForUpdateIfOn(

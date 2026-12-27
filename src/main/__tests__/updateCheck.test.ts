@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { repository } from '../../../package.json'
 import { UPDATE_CHECK_SETTING } from '../../shared/version'
-import { CHECK_INTERVAL, checkForUpdate, checkForUpdateIfOn, checkForUpdateNow, UPDATE_CACHE_SETTING, type ReleaseCache } from '../updateCheck'
+import { CHECK_INTERVAL, checkForUpdate, checkForUpdateIfOn, checkForUpdateNow, rememberInstall, takeFailedInstall, UPDATE_CACHE_SETTING, type ReleaseCache } from '../updateCheck'
 
 const URL = `https://github.com/${repository}/releases/tag/v1.0.0`
 const NOW = 1_000_000_000_000
@@ -182,4 +182,20 @@ it('fails a check the user asked for when GitHub gives no release, and keeps the
   const limited = answering(json({ message: 'rate limit' }, 403)).fetchJson
   await expect(checkForUpdateNow('1.0.0', store, { fetchJson: limited, now: NOW })).rejects.toThrow('403')
   expect(store.values[UPDATE_CACHE_SETTING]).toBe('kept')
+})
+
+const downloaded = () => memorySettings({ [UPDATE_CACHE_SETTING]: { checkedAt: NOW, etag: null, release: { tag: 'v1.0.3', url: URL, security: false } } })
+
+it('tells once that an install failed when the old version starts again', () => {
+  const store = downloaded()
+  expect(takeFailedInstall('1.0.0', store)).toBeNull()
+  rememberInstall(store)
+  expect(takeFailedInstall('1.0.0', store)).toEqual({ version: '1.0.3', url: URL, security: false, ready: false, installFailed: true })
+  expect(takeFailedInstall('1.0.0', store)).toBeNull()
+})
+
+it('says nothing about an install that worked', () => {
+  const store = downloaded()
+  rememberInstall(store)
+  expect(takeFailedInstall('1.0.3', store)).toBeNull()
 })

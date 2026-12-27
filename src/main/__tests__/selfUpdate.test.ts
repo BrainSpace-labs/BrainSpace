@@ -46,10 +46,27 @@ it('is not ready when the check or the download fails', async () => {
   expect(await prepareUpdate(updater({ updateInfo: () => ({ ...available, error: 'bad checksum' }) }), '1.0.1')).toBe(false)
 })
 
-it('quits after applying the update, also when that fails', async () => {
+it('quits after applying the update', async () => {
+  const [tell, quit] = [vi.fn(() => Promise.resolve()), vi.fn()]
+  await applyUpdateAndQuit(updater(), tell, quit)
+  expect(tell).not.toHaveBeenCalled()
+  expect(quit).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['resolves with an error', { updateInfo: () => ({ ...available, error: 'the prepared files are gone' }) }],
+  ['rejects', { applyUpdate: () => Promise.reject(new Error('read-only')) }]
+])('logs and tells about a failed install before it quits when the updater %s', async (_how, changes) => {
+  const [tell, quit] = [vi.fn(() => Promise.resolve()), vi.fn()]
+  await applyUpdateAndQuit(updater(changes), tell, quit)
+  expect(console.error).toHaveBeenCalledWith('installing the update failed', expect.any(Error))
+  expect(tell).toHaveBeenCalledOnce()
+  expect(quit).toHaveBeenCalledOnce()
+  expect(tell.mock.invocationCallOrder[0]).toBeLessThan(quit.mock.invocationCallOrder[0])
+})
+
+it('quits also when it cannot tell about the failure', async () => {
   const quit = vi.fn()
-  await applyUpdateAndQuit(updater(), quit)
-  expect(quit).toHaveBeenCalledTimes(1)
-  await applyUpdateAndQuit(updater({ applyUpdate: () => Promise.reject(new Error('read-only')) }), quit)
-  expect(quit).toHaveBeenCalledTimes(2)
+  await applyUpdateAndQuit(updater({ applyUpdate: () => Promise.reject(new Error('read-only')) }), () => Promise.reject(new Error('no dialog')), quit)
+  expect(quit).toHaveBeenCalledOnce()
 })

@@ -64,6 +64,17 @@ it('links to the release when the app cannot install it', async () => {
   expect(button('View release')).toBeDefined()
 })
 
+it('tells about a failed install and links to the release', async () => {
+  api.checkForUpdate.mockResolvedValue({ ...ready, ready: false, installFailed: true })
+  await show(<UpdateNotice />)
+  expect(host.textContent).toContain('BrainSpace 1.0.1 could not be installed.')
+  expect(button('Restart and update')).toBeUndefined()
+  await click('View release')
+  expect(api.openExternal).toHaveBeenCalledWith(ready.url)
+  await click('Later')
+  expect(host.textContent).toBe('')
+})
+
 it('tells an up-to-date app from a check that failed', async () => {
   await show(<UpdateSettings />)
   api.checkForUpdateNow.mockResolvedValueOnce(null)
