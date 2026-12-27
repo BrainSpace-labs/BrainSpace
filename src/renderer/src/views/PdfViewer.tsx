@@ -80,6 +80,7 @@ export function PdfViewer({
   path,
   initialPage,
   initialAnnotationId = null,
+  openRequest = 0,
   decks,
   onOpenNote,
   onCardsChanged,
@@ -88,6 +89,7 @@ export function PdfViewer({
   path: string
   initialPage?: number
   initialAnnotationId?: string | null
+  openRequest?: number
   decks: DeckInfo[]
   onOpenNote: (notePath: string) => void
   onCardsChanged: () => void
@@ -174,7 +176,7 @@ export function PdfViewer({
     if (!numPages || !initialPage) return
     if (!initialAnnotationId) showPage(initialPage)
     else if (annotationsLoaded) revealAnnotation(initialAnnotationId, initialPage)
-  }, [initialPage, initialAnnotationId, annotationsLoaded, numPages, showPage, revealAnnotation])
+  }, [initialPage, initialAnnotationId, openRequest, annotationsLoaded, numPages, showPage, revealAnnotation])
 
   const goToPage = (next: number): void => {
     setPopover(null)
