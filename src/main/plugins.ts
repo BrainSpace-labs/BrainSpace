@@ -117,7 +117,14 @@ const PING_MS = 1000
 /** The last lines a plug-in wrote to stderr, for the error when it ends unexpectedly. */
 const STDERR_LINES = 5
 
-export class PluginTimeout extends Error {}
+export class PluginTimeout extends Error {
+  constructor(
+    message: string,
+    readonly reported = false
+  ) {
+    super(message)
+  }
+}
 
 /** A running plug-in: started on the first request, stopped when idle, started again when it ended. */
 export class PluginProcess {
@@ -258,8 +265,9 @@ export class PluginProcess {
       this.child = null
       const detail = this.stderr.length ? `: ${this.stderr.join(' / ')}` : ''
       const message = `${this.plugin.manifest.name} ${reason}${detail}`
-      this.failAll(new Error(message))
-      this.o.onEnded?.(message)
+      const hung = this.probing !== null
+      this.failAll(hung || sandboxed ? new PluginTimeout(message, !hung) : new Error(message))
+      if (!hung) this.o.onEnded?.(message)
     }
     child.on('error', (e) => ended(`could not start (${e.message})`))
     child.on('exit', (code, signal) => ended(`ended (${signal ?? `code ${code}`})`))

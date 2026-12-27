@@ -7,7 +7,7 @@ import type { Permission } from '../../shared/plugins'
 import { runPluginChecks } from '../pluginChecks'
 import { hostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
-import { parseManifest, PluginProcess, type PluginProcessOptions } from '../plugins'
+import { parseManifest, PluginProcess, PluginTimeout, type PluginProcessOptions } from '../plugins'
 import { backendModule } from './pluginFixtures'
 
 let dir: string
@@ -135,6 +135,12 @@ describe('the limits of the sandbox', () => {
     expect(Date.now() - started).toBeLessThan(6000)
     expect(await p.call('ping')).toBe('pong')
   }
+
+  it('fails a request that waits behind an endless loop like one that took too long', async () => {
+    const p = run({ code: serving('bad: () => { for (;;); }') })
+    const calls = await Promise.allSettled([p.call('bad', [], { timeoutMs: 1500 }), p.call('ping')])
+    expect(calls.map((call) => call.status === 'rejected' && call.reason instanceof PluginTimeout)).toEqual([true, true])
+  })
 
   it('ends a script that never finishes loading', async () => {
     await expect(run({ code: `${serving('')}\nfor (;;);` }).call('ping')).rejects.toThrow(TOO_LONG)

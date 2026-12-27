@@ -11,7 +11,7 @@ import { packFolder } from '../pluginInstall'
 import { PluginManager, type PluginTiming } from '../pluginManager'
 import { Service } from '../service'
 import { serviceHandlers } from '../serviceHandlers'
-import { copyFixture } from './pluginFixtures'
+import { backendModule, copyFixture } from './pluginFixtures'
 
 let root: string
 let store: Store
@@ -456,6 +456,27 @@ describe('hooks while the app runs', () => {
     await answerCard(service, manager, ids[4], 3, 100)
     expect(info('hangs-when-live')).toMatchObject({ enabled: false, status: 'failed' })
     expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1, 1, 1, 1])
+  })
+
+  it.each([
+    ['before', 1500],
+    ['after', 5000]
+  ])('counts an endless loop in the sandbox once per answer when the app gives up %s the sandbox does', async (_when, filter) => {
+    manager = create({ checks: slowRunnerTiming.checks, hooks: { notify: filter, filter } })
+    const folder = install('hangs-when-live')
+    const manifest = join(folder, 'plugin.json')
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"api": 1', '"api": 2'))
+    const loop = "async () => { if (!(await backend.host('paths')).data.includes('brainspace-check-')) for (;;); }"
+    const points = ['study.rating', 'study.beforeAnswer', 'study.outcome', 'study.afterAnswer']
+    writeFileSync(join(folder, 'main.mjs'), `${backendModule()}\nconst backend = serve({ ${points.map((point) => `'${point}': ${loop}`).join(', ')} })`)
+    await start()
+    const ids = [card('A'), card('B')]
+    for (const [i, id] of ids.entries()) {
+      await answerCard(service, manager, id, 3, 100)
+      expect(info('hangs-when-live').runtimeErrors).toHaveLength(i + 1)
+    }
+    expect(info('hangs-when-live')).toMatchObject({ enabled: true, status: 'ok' })
+    expect(ids.map((id) => service.getCard(id).reps)).toEqual([1, 1])
   })
 
   it('turns a plug-in off after five failures, and answers are recorded all the same', async () => {
