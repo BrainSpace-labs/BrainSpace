@@ -48,6 +48,8 @@ A plug-in's script is an ordinary program, started by BrainSpace with your right
   The keychain protects copies of the folder and backups, but not against a plug-in or any other program running as
   you: the plug-in gets its own secrets when it asks. Uninstalling a plug-in with **Also delete its data** removes its
   secrets too, in the background; if the keychain does not answer, they may stay there.
+  After updating from an older version on macOS, you may be asked for your keychain password once more for each saved
+  secret, while BrainSpace moves it. Choose **Allow**; it is not asked again after that.
 - BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
 
 If you are unsure about a plug-in, do not install it.
@@ -158,7 +160,8 @@ If BrainSpace was closed while a plug-in was still loading, that plug-in is turn
 - **Pages:** a plug-in can add pages with an entry in the sidebar, in the **Plug-ins** section or below **Card graph**.
   When the plug-in is off or removed, its entries go away.
 - **Widgets in a space:** a plug-in can also offer a widget that you add to a group of a space with **Add widget**, under
-  **Plug-ins**.
+  **Plug-ins**. Each one says which plug-in it comes from and what it shows. Point at it to see a picture of it, if the
+  plug-in has one. In the space, the **⋯** menu of the widget names its plug-in.
   It knows which decks are in the space and in its group, so it can show something about them, such as the time spent on them.
 - **Card types:** a plug-in can bring card types of its own. They are asked while studying like the others, and
   a card's editor can show them when the plug-in has a form for them. Switch them on or off with **Plug-in types** in **Settings › Card types**.

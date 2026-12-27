@@ -40,6 +40,9 @@ export interface PluginHost {
   openDeck(id: number | null): void
   /** Opens the app's own study page for a deck. */
   study(id: number): void
+  openNote(path: string): void
+  openPdf(path: string, pageNumber?: number): void
+  openFolder(path: string): void
   /** Opens one of the plug-in's pages (registered with `register.page`). */
   openPage(pageId: string, params?: Record<string, unknown>): void
   /** Leaves a plug-in's page: back to the deck. */
@@ -100,6 +103,8 @@ export interface PluginPanel {
 export interface PluginDashboardBlock {
   id: string
   title: string
+  description?: string
+  preview?: string
   render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null; version: number }): ReactNode
 }
 
@@ -239,6 +244,13 @@ export interface PluginGraphView {
   }): ReactNode
 }
 
+export interface PluginSpaceSetup {
+  id: string
+  title: string
+  render(props: { host: PluginHost; name: string; value: unknown; onChange: (value: unknown) => void }): ReactNode
+  onCreated(created: { path: string; value: unknown }, host: PluginHost): void | Promise<void>
+}
+
 export interface PluginSettingsSection {
   id: string
   title: string
@@ -265,6 +277,7 @@ export interface PluginRegistrations {
   graphView(view: PluginGraphView): void
   /** A block declared in the manifest's `statsBlocks`; an id that is not declared fails the load. */
   statsBlock(block: PluginStatsBlock): void
+  spaceSetup(setup: PluginSpaceSetup): void
 }
 
 export interface PluginSpaceModule {
