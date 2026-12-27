@@ -17,16 +17,17 @@ as described below.
 A folder, or a `.bsplugin` file (a zip with `plugin.json` at its top), installed into `<data dir>/plugins/<id>/`. Its
 settings and files are kept apart from its code in `<data dir>/plugin-data/<id>/`, so an update replaces code only and
 uninstalling can optionally delete the data too. `<data dir>/plugins.json` stores the user's on/off switch, the latest
-check result and a crash marker.
+check result, a crash marker, what the user agreed to (1.6) and the developer mode switch.
 
 `plugin.json` is parsed and validated by `parseManifest` in `src/shared/plugins.ts`. A plug-in has up to two parts (and may consist of `themes` and `spaceBackgrounds` alone, which are plain data):
 
-- **A script (`main`)** runs in **its own process** (the app's own Bun). It talks to the app in JSON lines over
-  stdin and stdout (`src/main/plugins.ts`; the plug-in's side is `serve(handlers)` in `src/shared/pluginBackend.ts`).
-  A crash, a hang or a memory problem ends only that process. The plug-in's functions are called by name: the
-  extension points (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`,
-  `study.judgeTypedAnswer`, `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events it is
-  told about (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended`, see 1.8), the names it
+- **A script (`main`)** runs in **its own process** (the app's own Bun), from api 2 inside a sandbox unless it declares
+  `network`, `files` or `programs` (section 2). It talks to the app in JSON lines over stdin and stdout
+  (`src/main/plugins.ts`; the plug-in's side is `serve(handlers)` in `src/shared/pluginBackend.ts`). A crash, a hang or
+  a memory problem ends only that process. The plug-in's functions are called by name: the extension points
+  (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`, `study.outcome`, `study.judgeTypedAnswer`,
+  `cards.suggestVariants`, `import.format`, `export.format`, `mcp.tool`, `sync.target`), the events it is told about
+  (`cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened`, `study.ended`, see 1.8), the names it
   `exports` to plug-ins that need it (1.9), and any other name its window module calls.
 - **A window module (`ui`)** is one script (an IIFE that sets the global `BrainSpacePlugin`, with React taken from the
   app through `window.__brainspaceHost`, so there is one React). The app loads the modules one after the other, the
@@ -133,10 +134,13 @@ Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:in
 1. After the user picks a `.bsplugin` file or a folder, the app unpacks it into a staging folder (refusing paths that
    lead outside it, and too many or too large files) and the plug-in manager shows a **confirmation**: name, version,
    author, description, a warning that a plug-in is a program that can do anything the user can do and should only be
-   installed from someone they trust, what it hooks into, what it **declares** that it does (its manifest's
-   permissions, which BrainSpace does not check), and that BrainSpace has not checked it. For an update, the newly
-   declared permissions are shown as well. Nothing of the plug-in has run at this point. If the user cancels,
-   `plugin:discardStaged(token)` removes the staging folder.
+   installed from someone they trust (left out when the plug-in is only a script in the sandbox), what it hooks into,
+   what it can do in BrainSpace (its enforced permissions, 4.2), what it **declares** that it does on the computer (not
+   checked), and that BrainSpace has not checked it. For an update, what the new version can do and the old one could
+   not is shown as new: its permissions, full access to the app's data when it gains a window module or a script
+   that is not checked, and that its script is an ordinary program when the old one had none or ran it in the sandbox. An api 1 version with a script or a window module counts as having all the enforced permissions,
+   so an update from there to api 2 does not list them. Nothing of the plug-in has run at this point. If the user
+   cancels, `plugin:discardStaged(token)` removes the staging folder.
 2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
 
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
@@ -145,8 +149,9 @@ version aside first; if the new version fails its checks, the old one is put bac
 ### 1.5 The plug-in manager
 
 `src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
-description, "Hooks into", what the plug-in says it does (its declared permissions), status (Working, Checking…, Off,
-Turned off: failed its check, or **Waiting for another plug-in**), an on/off switch, **Reload**, **Uninstall…** (with
+description, "Hooks into", what the plug-in can do (its permissions, see 4.2), status (Working, Checking…, Off,
+Turned off: failed its check, **Waiting for another plug-in**, or **Needs your agreement**, see 1.6),
+an on/off switch, **Reload**, **Uninstall…** (with
 a "delete its data too" choice) and the last check: each step with a tick or cross, its duration and the error text,
 plus errors recorded while running. A plug-in that requires others shows "Needs: …" (with "(waiting)" behind each one
 that is not running, and the reason), and one that others require shows "Needed by: …"; uninstalling it warns that
@@ -158,11 +163,30 @@ update notice and can be dismissed; the page updates live.
 
 - `PluginManager.reload(id)` reads the plug-in's files again, stops the old process, runs the checks and starts it
   anew. The window reloads the module because a rebuilt plug-in's `revision` (a hash of its files) changes.
+- **Developer mode** (a switch below the list of plug-ins, off by default) decides whether files that did not come
+  through the install dialog are loaded without a question. When it is on, changes are loaded as the point about
+  `watch()` below says.
+- When it is off, a plug-in runs only while its files are the ones the user agreed to. `plugins.json` keeps a SHA-256
+  hash over the names and contents of all files in its folder, with the version and permissions. Installing or updating
+  through the dialog records it; uninstalling, or removing the folder, forgets it. A plug-in that was copied in or
+  changed is stopped, also when it changed while the app was closed. It gets the status `unconfirmed`, and nothing of
+  it is used: no script, window module, theme or menu item. **Review…** (`plugin:review(id)`) opens the install dialog
+  with the permissions that are new since the user last agreed; `plugin:install(token)` then records the hash and loads
+  the plug-in in place. If its files change again while the dialog is open, the user is asked to look again.
+- The hash is compared when the files are read, before every start of the script (also after it was idle) and when the
+  window gets the module or styles. `watch()` itself looks only at the files the manifest names; a change to another
+  file is noticed at the next start of the script.
+- Turning developer mode off stops the plug-ins that changed meanwhile until the user agrees.
+- The first start with a version that has this rule takes the installed plug-ins as agreed. `agreementRequired` in
+  `plugins.json` marks that this has happened. Without a readable `plugins.json` nothing is taken as agreed.
+- Not part of the hash: `.DS_Store`, `Thumbs.db` and `desktop.ini`, the `models` folder of a plug-in with `methods`
+  (4.11), and what a link to a folder points to. A plug-in that writes into its own folder has to be agreed to again:
+  write to the folder in `BRAINSPACE_PLUGIN_DATA` instead.
 - `PluginManager.watch()` looks every 1.5 seconds at the size and modification time of each plug-in's `plugin.json`,
   script, module and styles. A change that holds still for **two looks** (so a build that is still writing is not
   loaded half done) reloads that plug-in; a removed folder drops the plug-in; a folder copied in is taken in. A plug-in
   the user switched off is not touched.
-- During development, `node plugins/<id>/build.mjs data/plugins/<id>` is enough.
+- During development, turn developer mode on once; `node plugins/<id>/build.mjs data/plugins/<id>` is then enough.
 
 ### 1.7 Plug-in MCP tools and the internal MCP server
 
@@ -527,28 +551,41 @@ once the space is there.
 **A plug-in is a program, and installing one means trusting its author.** Install plug-ins only from people you
 trust. These are the facts behind that sentence.
 
-- **A plug-in's script is an ordinary program** run by the app's Bun with all the user's rights: it can read and write
-  the user's files, use the network and start other programs. Running in its own process protects the app from
-  crashes, not the computer from the plug-in. The script gets a reduced environment: `PATH`, `HOME`, `USER`,
-  `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, the temp folders, the Windows system variables, `XDG_*`, proxy and SSL
-  certificate variables, `DISPLAY` and the Wayland variables, and everything that starts with `BRAINSPACE_`. Other variables of
-  the app's environment, such as API keys and tokens, are not passed on. This keeps secrets out by accident; it does
-  not stop a plug-in from reading files or asking other programs.
+- **Some scripts run in a sandbox.** A script with api 2 or later that declares none of `network`, `files` and
+  `programs` runs in QuickJS, a JavaScript engine in WebAssembly, in a process of its own (`src/main/pluginSandbox.ts`).
+  It reaches no files, no network, no programs and no environment variables. It has only the protocol, so it can ask the
+  app for what its permissions allow, and call what the plug-ins it requires export (4.5 lists what it can use and its
+  limits). With a permission such as `net:api.example.com` the app makes HTTPS requests for it, to that host only.
+  This covers the script only: a window module still has the whole app API.
+- **A host in the permissions is a way out for data.** A script can send whatever it can read to the hosts it names.
+  The app checks each request and each redirect: HTTPS on the standard port, and a listed name. It resolves the name
+  itself, refuses it when one of its addresses is not a public one (loopback, private, link-local, multicast,
+  reserved, 6to4 and local NAT64 addresses), and connects to the addresses it checked. It does not check what is sent
+  or who runs the host.
+- **Every other script is an ordinary program**, that is one with api 1 or with `network`, `files` or `programs`. It is
+  run by the app's Bun with all the user's rights: it can read and write the user's files, use the network and start
+  other programs. Running in its own process protects the app from crashes, not the computer from the plug-in. Such a
+  script gets a reduced environment: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, the temp folders,
+  the Windows system variables, `XDG_*`, proxy and SSL certificate variables, `DISPLAY` and the Wayland variables, and
+  everything that starts with `BRAINSPACE_`. Other variables of the app's environment, such as API keys and tokens, are
+  not passed on. This keeps secrets out by accident; it does not stop a plug-in from reading files or asking other
+  programs.
 - **The host API allowlist is not a sandbox.** `backend.host('invoke', channel, …)` only reaches the channels of the
-  app's API listed in `src/main/pluginHostApi.ts`; that limits what a plug-in can ask the app, not what the plug-in's
-  own process can do. `settings:get` returns only an allow list of settings (`cardTypes`); every other setting, such as the MCP server's token, is hidden, and a new setting stays hidden until it is added to the list on purpose.
+  app's API listed in `src/main/pluginHostApi.ts`; that limits what a plug-in can ask the app, not what the process of
+  a script outside the sandbox can do. From api 2 each channel also needs its permission (4.2).
+  `settings:get` returns only an allow list of settings (`cardTypes`); every other setting, such as the MCP server's token, is hidden, and a new setting stays hidden until it is added to the list on purpose.
 - **A script can read and change the user's notes.** The allowlist includes `notes:write` (replace the text of an
   existing note), `notes:createNote` and `notes:createFolder`, besides the read channels. It has no way to delete,
   rename or move a note or folder, and no path may reach a hidden file or folder (a name starting with a dot). A write
   replaces the whole text and the app keeps no earlier version; it does not check whether the note changed since the
   plug-in read it, so a plug-in with `notes:write` can write over any note, also one the user is editing (the window
-  keeps unsaved typing and saves it over the plug-in's text). The manifest's `cards` permission says so to the user.
+  keeps unsaved typing and saves it over the plug-in's text). The `notes.write` permission (`cards` for api 1) says so.
 - **Events carry ids only.** `cards.changed` and `decks.changed` name the kind of change and the ids, not card text or
   deck names (1.8). The window reports `deck.opened`, `folder.opened` and `study.ended` over the channel `app:event`, which accepts only
   those three events with checked payloads; it is not on the allowlist, so a script cannot send events.
 - **`plugin.call` is not a boundary between plug-ins.** It only reaches plug-ins listed in the caller's `requires`
-  and handlers listed in the target's `exports`, and carries JSON. Both plug-ins are still ordinary programs that can
-  read each other's files (1.9).
+  and handlers listed in the target's `exports`, and carries JSON. Scripts outside the sandbox can also read each
+  other's files (1.9). A script in the sandbox can use whatever a plug-in it requires exports.
 - **What an import may carry is limited** so that nonsense cannot reach the database: at most 20 card types per card,
   progress values within fixed ranges, and at most 200 images of up to 10 MB each and 100 MB together (4.3). This
   protects the app's data, not the computer.
@@ -557,12 +594,21 @@ trust. These are the facts behind that sentence.
 - **A plug-in's window module runs inside the app's own window.** It gets the whole app API (`api.app`, the same
   object as `window.api`), which is internal and has no version. It can do whatever the window can do, including
   reading the page.
-- **The manifest's `permissions` are declarations, not enforced.** BrainSpace shows them before installing so the
-  user knows what the author says the plug-in does; nothing stops a plug-in from doing more.
+- **The `cards.*`, `notes.*`, `mcp` and `net:<host>` permissions are enforced, the others are not.** From api 2, a call
+  of the script to the app without its permission fails with an error that names it (4.2 and 4.5). `network`, `files`
+  and `programs` are what the plug-in says it does: BrainSpace shows them before installing. Declaring any one of them
+  takes the script out of the sandbox, and nothing stops it from doing more. A plug-in with api 1 has full access to
+  the app's data, and none of its permissions is checked. The window module is not covered yet: it gets the whole
+  `api.app` whatever its api, until it runs in a frame (#118). `plugin.call` can reach what a required plug-in exports, even if that plug-in
+  has more permissions.
 - **The checks do not find malicious plug-ins**, only plug-ins that crash, hang or break core features (section
   1.3). A plug-in can recognize the scratch copy.
-- **A plug-in can change its own files and other plug-ins' files**, since all of them are ordinary files in the data
-  folder, and the app reloads a plug-in when its files change.
+- **A script outside the sandbox can change its own files and other plug-ins'**, since all of them are ordinary files in
+  the data folder. With developer mode off the app asks before it runs the changed files (1.6), but this is no protection
+  against a script: it can write `plugins.json` or the app's own files too. A few milliseconds also remain between
+  comparing the files and the script's start, and files the script loads later are not compared again.
+- **A window module can turn developer mode on**, because it has the whole app API. A script cannot: the channel is not
+  on its allowlist. The switch is kept in `plugins.json`, so it is neither synced nor part of a backup.
 - **Plug-in settings are stored as plain JSON** in `<data dir>/plugin-data/<id>/settings.json`. On macOS and Linux only
   the user can read the file (mode 0600, folder 0700; an older, more open file is tightened the next time the app reads
   or writes it). On Windows the file relies on the permissions of the user's profile folder. Settings whose name starts
@@ -637,13 +683,13 @@ It sits at the top of the plug-in folder and is validated by `parseManifest` eac
 | `id` | yes | `a-z`, `0-9` and `-`, at most 40 characters, and **equal to the folder name** |
 | `name`, `version` | yes | shown in the manager; give every release a new `version` |
 | `author`, `description` | no | shown in the manager |
-| `api` | yes | the plug-in interface it is written for (now `1`); a higher number than the app's is refused |
+| `api` | yes | the plug-in interface it is written for: `2` now, `1` still works; a higher number is refused |
 | `minAppVersion` | no | the oldest BrainSpace the plug-in works with, as `x.y.z`; an older app refuses to install or load it. A suffix such as `-beta` is ignored. Not checked in `pnpm dev` |
 | `main` | one of the two (or `themes`, `spaceBackgrounds`) | the script, relative to the folder (built: `main.mjs`) |
 | `icon` | no | a PNG, SVG or WebP file in the plug-in's folder (at most 256 KB), shown beside the plug-in's name in the plug-in manager; without one the manager shows a puzzle piece. A build with `plugins/lib/build.mjs` copies it |
 | `ui`, `styles` | one of the two (or `themes`, `spaceBackgrounds`) | the window module and its CSS (built: `ui.js`, `ui.css`); name `styles` only when the build produces a CSS file |
 | `extends` | no | the extension points it uses (table in 1.2); the manager shows them |
-| `permissions` | no | `cards`, `network`, `files`, `programs`; what the plug-in **says** it does, shown to the user before installing. Not enforced |
+| `permissions` | no | what the plug-in may do, for its `api`: the names listed below the table |
 | `mcpTools` | no | tools for the MCP server: `{ name, description, arguments: { <name>: { type: "string" \| "number" \| "boolean", description, optional? } } }` |
 | `importFormats`, `exportFormats` | no | `{ id, label, extensions }` and `{ id, label, extension }`; the app lists them in menus and Settings › Your data. An extension is `a-z` and `0-9`, with single `.`, `_` or `-` between them (`csv`, `tar.gz`), at most 32 characters; a leading dot is dropped and upper case becomes lower case. Anything else, such as a `/`, a `\`, `..` or `*`, makes the manifest invalid |
 | `keepAlive` | no | keep the script running when idle (default: it is stopped after a minute without requests and started again by the next one) |
@@ -662,10 +708,30 @@ Paths must stay inside the folder; the files named must exist. Declaring `mcpToo
 `import.format`, `export.format`, `menu.item`, `card.type`, `graph.view`, `stats.block`, `theme`, `space.background` or
 `sync.target` to `extends`.
 
-The interface number `api: 1` covers only the manifest and the extension points (what you register in the window and
+The interface number `api` covers only the manifest and the extension points (what you register in the window and
 the handlers a script offers). It does **not** cover `api.app`: that is the app's own internal interface
 (`window.api`), has no version and can change with any release of BrainSpace. A plug-in that uses `api.app` can break
 when the app changes; keep such use small and in one place.
+
+**Permissions by api.** An `api: 2` plug-in declares any of `cards.read` (read decks and cards), `cards.write` (change
+them), `cards.delete` (delete decks and cards), `notes.read`, `notes.write` (write notes, and create notes and folders)
+and `mcp` (use the MCP server, whose tools can read, change and delete the user's data). BrainSpace checks each of them
+on the calls of the script to the app (4.5). It also accepts `network`, `files` and `programs`. They are not checked one
+by one: a script that declares any of them runs as an ordinary program, and a script that declares none runs in the
+sandbox (section 2).
+
+`net:<host>`, such as `net:api.example.com`, lets the script ask the app for HTTPS requests to that host (`fetch.open`
+in 4.5) and keeps it in the sandbox. Declare one for each host, also for those a request is redirected to. The user sees
+"Connect to api.example.com" before the install, and a host that an update adds is shown as new. The host is a full
+name in lower case with at least one dot; a name with other letters is written in its `xn--` form. A wildcard, a port, a
+path, an IP address, `localhost` and names ending in `.localhost`, `.local` or `.internal` make the manifest invalid.
+
+Each permission stands alone: for
+example `cards.write` does not allow reading. An `api: 1` plug-in declares `cards`, `network`, `files` or `programs`.
+`cards` means full access to the decks, cards and notes; nothing is checked, and the plug-in may call every channel of
+4.5. A name of the other api is refused when the manifest is read. The window module (`ui`) is not covered yet: it gets
+the whole `api.app` whatever the api, until it runs in a frame (#118). `plugin.call` can reach what a required plug-in
+exports, even if that plug-in has more permissions.
 
 ### 4.3 The extension points and what each one needs
 
@@ -887,7 +953,8 @@ await buildPlugin({
 })
 ```
 
-Build it into the data folder of `pnpm dev` and it is picked up by the running app (see 4.7):
+Turn on **Developer mode** in the plug-in manager, build it into the data folder of `pnpm dev` and it is picked up by
+the running app (see 4.7):
 
 ```sh
 node plugins/answer-counter/build.mjs data/plugins/answer-counter
@@ -909,7 +976,16 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     `reviewId` to `study:undo` to take back exactly that answer. Without it, the last answer made on this device since
     its card was reset is taken back. Both answer false when the card changed since. Other channels
     (files, windows, other plug-ins, deleting, renaming or moving notes) are refused. This is a limit on what the
-    plug-in can ask the app, not a sandbox (section 2).
+    plug-in can ask the app; it is not the sandbox (section 2).
+    From api 2 each channel needs a permission (4.2): `cards.read` for `decks:list`, `decks:recent`,
+    `decks:getOptions`, `cards:search`, `cards:get`, `cards:intervals`, `study:session`, `stats:get` and
+    `stats:heatmap`; `cards.write` for the other `decks:*` and `cards:*` channels, `study:answer`, `study:undo` and
+    `undo:change`; `cards.delete` for `decks:delete` and `cards:delete`; `notes.read` for the notes read channels;
+    `notes.write` for `notes:write`, `notes:createNote` and `notes:createFolder`. `settings:get` needs none. A call
+    without its permission fails with an error that names it. The host call `mcp` needs `mcp`.
+    From api 2, `undo:change` takes only the tokens the script's own calls returned since the plug-in was loaded.
+    `cards:addVariants` returns all card types of the card, or null when there is no such card. From api 2, a script
+    without `cards.read` gets an empty list instead of the card types.
     Changes made through `invoke` send the events of 1.8 to the other plug-ins, with your id as `source`.
   - **Notes:** a path is relative to the notes folder, with `/` between its parts, and no part may start with a dot.
     `notes:write(path, text)` replaces the text of an existing note: the path must end in `.md`, the text is a string
@@ -926,17 +1002,68 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
     with `_` are never given to the window.** They are kept in the system's keychain; if it cannot keep one, `settings.set` rejects with an error and nothing is stored (section 2). The plug-in always gets its own secrets back.
   - `paths()`: `{ data, media }`, the plug-in's own data folder and the folder of the card images.
   - `mcp()`: address and token of the internal MCP server (loopback, random token) for a plug-in that lets an AI use
-    BrainSpace's tools; null if unavailable. It gives access to the whole tool set.
+    BrainSpace's tools; null if unavailable. It gives access to the whole tool set. A script needs `network` to connect
+    to it, so it is of no use in the sandbox.
   - `changed()`: tells the window that cards or decks changed, so it reloads them.
+  - `fetch.open({ url, method?, headers?, body? })`: makes an HTTPS request to a host of a `net:<host>` permission (api
+    2, 4.2) and returns `{ id, status, headers }` once the answer begins. `fetch.read(id)` returns the next part of the
+    answer as soon as it is there, and null at the end. `fetch.cancel(id)` ends the request; nothing more arrives.
+    - **Bytes:** a body and each part is a string with one character from 0 to 255 for each byte. A part can end in the
+      middle of a UTF-8 character, so put the parts (or a whole line of them) together before you decode:
+      `decodeURIComponent(escape(bytes))` gives the text, `unescape(encodeURIComponent(text))` the bytes of a text, and
+      `Uint8Array.from(bytes, (c) => c.charCodeAt(0))` an array. All of them work in the sandbox.
+    - **Redirects** are followed, at most 5, and each must lead to a listed host. As in `fetch`, a POST becomes a GET
+      after 301 and 302, every method but HEAD after 303, and `authorization` and `cookie` are left out when the host
+      changes. Other headers, such as an `x-api-key`, are sent on. No cookies are kept.
+    - **Headers:** the names in the answer are in lower case. You cannot set `host`, `connection`, `content-length`,
+      `accept-encoding` and others that belong to the connection. The app asks for an answer without compression.
+    - **Limits:** 8 requests open at a time, 5 MB for a body, 50 MB for an answer, 64 KB for a part. A request fails
+      when the server sends nothing for 120 seconds, and ends when you do not read for 60 seconds. It also ends when the
+      script stops, so read a long answer inside a handler or set `keepAlive`. Until `fetch.open` returns there is no
+      id, so it cannot be cancelled before that.
+    - During the checks every request fails with an error. The app connects directly and does not use a proxy that is
+      set in the environment.
+
+    ```ts
+    const { id, status } = await backend.host<{ id: number; status: number }>('fetch.open', {
+      url: 'https://api.example.com/v1/ask',
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: unescape(encodeURIComponent(JSON.stringify({ question })))
+    })
+    let bytes = ''
+    for (let part; (part = await backend.host<string | null>('fetch.read', id)) !== null; ) bytes += part
+    if (status !== 200) throw new Error(`The service answered with ${status}`)
+    const answer = JSON.parse(decodeURIComponent(escape(bytes)))
+    ```
 - **Telling the window** with `backend.emit(name, payload)`; the window module listens with `api.on(name, handler)`.
   Both sides pass JSON only: send binary data as base64.
 - **Being told by the app:** list `cards.changed`, `decks.changed`, `app.ready`, `deck.opened`, `folder.opened` or `study.ended` in
   `extends` and handle it by name (1.8). The payload has ids only; the answer is ignored. Ask for details with
   `invoke` (for example `cards:get`), and mind that an `app.ready` handler that does slow work earns a strike.
-- **Environment:** the script's environment is reduced (section 2). It has `BRAINSPACE_PLUGIN_ID`,
-  `BRAINSPACE_PLUGIN_DATA` (your data folder, the same as `paths().data`) and `BRAINSPACE_MEDIA_DIR`. Do not expect
-  variables such as API keys to be there; ask the user and keep them in the plug-in's settings. Keep state on disk,
-  not only in memory: a script without `keepAlive` is stopped after a minute without requests.
+- **The sandbox:** a script with `api: 2` and none of `network`, `files` and `programs` runs in it (section 2).
+  - It has the JavaScript language (ES modules, promises, typed arrays), `setTimeout` and `clearTimeout`, `console` (its
+    output goes to stderr) and what `serve` needs: `node:readline`, `process.stdin` and `process.stdout`. There is no
+    `fetch` (ask the app with `fetch.open`), `require`, `Buffer`, `atob`, `TextDecoder`, `URL`, `crypto`, `setInterval`
+    or `process.env`, so bring your own code to decode the base64 of an import, for example.
+  - `main` must be one JavaScript file. Every other `import` is refused, also of the plug-in's own files, with a message
+    that names the module; `plugins/lib/build.mjs` bundles everything into one file.
+  - A promise that fails with nobody handling it is not reported, unlike outside the sandbox: a request that waits for
+    it only fails with "did not answer in time". Handle the errors of async code you do not `await`, for example in a
+    `setTimeout`.
+  - It may use 64 MB of memory, work for 2 seconds without a pause (`await` a `setTimeout` between the parts of longer
+    work; awaiting something that is already there is not a pause), send the app 16 MB and 10,000 messages a second, and
+    have 1,000 timers at a time. One timer too many throws an error. Going over one of the other limits ends the
+    process: the open requests fail with the reason, the plug-in gets a "strike" (1.3), and the next request starts the
+    script again.
+  - To leave the sandbox, declare the permission for what the script needs: `files`, `network` or `programs`. It then
+    runs as an ordinary program, and the user is told so before installing. For known web services `net:<host>` is
+    enough, and the script stays in the sandbox.
+- **Environment:** the environment of a script outside the sandbox is reduced (section 2). It has
+  `BRAINSPACE_PLUGIN_ID`, `BRAINSPACE_PLUGIN_DATA` (your data folder, the same as `paths().data`) and
+  `BRAINSPACE_MEDIA_DIR`. Do not expect variables such as API keys to be there; ask the user and keep them in the
+  plug-in's settings. Keep state on disk (in the sandbox: in the settings), not only in memory: a script without
+  `keepAlive` is stopped after a minute without requests.
 - **Sync targets:** the handler `sync.target` answers the operations of 1.15; a call may take up to 120 seconds, and
   the app checks every path and every answer. Keep the credentials under `_` keys of the settings.
 - **Time:** study hooks and events have about 2 seconds (`study.rating`, `study.beforeAnswer`, `study.afterAnswer`,
@@ -944,10 +1071,10 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
   `cards.suggestVariants` and window requests have up to 120 seconds. A hook that fails or is too slow is skipped, adds
   a "strike", and five strikes turn the plug-in off. A request that is too slow fails alone; the script is restarted
   only when it then also does not answer a ping within one second.
-- **Runtime:** the app's own Bun. SQLite works through `bun:sqlite` (see `src/main/sqlite.ts`, which also runs under
-  Node for tests). Uploads from the window arrive in your `upload(base64)` handler, and files you keep in
-  `<data>/files/` are served at `{mediaBase}/plugin/<id>/files/<name>` (`api.fileUrl(name)`); declare the handlers
-  `upload` and `removeUpload` if you take uploads.
+- **Runtime:** the app's own Bun (outside the sandbox). SQLite works through `bun:sqlite` (see `src/main/sqlite.ts`,
+  which also runs under Node for tests). Uploads from the window arrive in your `upload(base64)` handler, and files you
+  keep in `<data>/files/` are served at `{mediaBase}/plugin/<id>/files/<name>` (`api.fileUrl(name)`); declare the
+  handlers `upload` and `removeUpload` if you take uploads.
 - **Many dependencies:** bundle them with the build so that nothing needs installing on the user's computer. A plug-in
   with its own npm packages needs a `package.json` in its folder and an entry in `pnpm-workspace.yaml` so that
   `pnpm install` and the lockfile include them.
@@ -996,10 +1123,10 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 | Goal | Command |
 | --- | --- |
 | build into `build/plugins/<id>/` and `<id>.bsplugin` | `node plugins/<id>/build.mjs --pack` (`pnpm plugins:build` does it for every plug-in that has a `build.mjs`) |
-| build straight into the running app's data folder | `node plugins/<id>/build.mjs data/plugins/<id>` |
+| build straight into the running app's data folder (with **Developer mode** on) | `node plugins/<id>/build.mjs data/plugins/<id>` |
 | install | plug-in manager › **Install from file…** (a `.bsplugin`) or **Install from folder…**, then confirm |
 | update | install a newer build of the same id; if it fails its checks, the old version is put back |
-| reload after changing files | automatic for folders in the data folder (the app looks every 1.5 s and reloads a change that has held still for two looks), or **Reload** in the manager |
+| reload after changing files | with **Developer mode** on, automatic for folders in the data folder (the app looks every 1.5 s and reloads a change that has held still for two looks), or **Reload** in the manager |
 
 A `.bsplugin` is a zip with `plugin.json` at its top (or inside one single top-level folder). `zip -r ../my-plugin.bsplugin .`
 inside the folder works too. Archives with paths that lead out of the folder are refused, and the number of files and
@@ -1049,8 +1176,8 @@ To test your own plug-in:
 - Nothing writes to stdout in the script.
 - Secrets are stored under keys starting with `_`, so the window never sees them, and the plug-in's settings UI shows
   only what it needs (for example "key ends in …1234"). They are in the system's keychain, which any program running as the user can ask; handle a rejected `settings.set` and tell the user the key was not saved.
-- Permissions in the manifest say what the plug-in really does (network, programs, files, cards). Users decide on
-  them, but nothing enforces them.
+- Permissions in the manifest say what the plug-in really does. Users decide on them; `network`, `programs` and `files`
+  are not enforced, so prefer `net:<host>` when the script only needs known web services.
 - The version is raised for every release, so that the manager shows an update and the window loads the new module
   instead of a cached one.
 - Long work reports progress or runs in the background; a window request that takes more than 120 seconds fails.

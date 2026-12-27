@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Readable } from 'node:stream'
-import { parseManifest, type PluginManifest } from '../shared/plugins'
+import { parseManifest, runsInSandbox, type PluginManifest } from '../shared/plugins'
 import { HELLO } from '../shared/pluginBackend'
 
 export type { EmbeddingMethod, PluginManifest } from '../shared/plugins'
@@ -11,9 +11,10 @@ export { parseManifest }
 
 // Plug-ins: optional parts installed into <data dir>/plugins/<id>/, so that the app itself stays small (see
 // specs/plugins.md and specs/embedding-plugin.md). A plug-in's script is a process, not code loaded into the app: the
-// app's own runtime (Bun, process.execPath) runs it, and they talk in JSON lines over stdin and stdout. Native
-// modules and models stay out of the main process, the window stays responsive while a plug-in computes, and a
-// crash only ends the plug-in. No Electrobun import: the tests run a fake plug-in in Node.
+// app's own runtime (Bun, process.execPath) runs it, inside pluginSandbox.ts when `runsInSandbox` says so, and they
+// talk in JSON lines over stdin and stdout. Native modules and models stay out of the main process, the window stays
+// responsive while a plug-in computes, and a crash only ends the plug-in. No Electrobun import: the tests run a fake
+// plug-in in Node.
 //
 // Protocol, one JSON object per line:
 //   app → plug-in   { id, op: "call", name, args }          any hook or request of the plug-in (src/shared/pluginBackend.ts)
@@ -38,12 +39,17 @@ export interface Progress {
 const KEPT_VARIABLES =
   /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_.*|TZ|TMPDIR|TMP|TEMP|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|SystemDrive|windir|ComSpec|PATHEXT|USERNAME|COMPUTERNAME|HOMEDRIVE|HOMEPATH|ProgramData|ProgramFiles|OS|XDG_.*|(HTTP|HTTPS|NO)_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|DISPLAY|WAYLAND_DISPLAY|BRAINSPACE_.*)$/i
 
-/** What a plug-in's script gets of the environment: no tokens or keys. Hygiene, not a sandbox: the script is an ordinary program with the user's rights. */
+/** What a plug-in's script outside the sandbox gets of the environment: no tokens or keys. Hygiene, not a sandbox: such a script is an ordinary program with the user's rights. */
 export function pluginEnvironment(env: Record<string, string | undefined>, extra: Record<string, string> = {}): Record<string, string> {
   const kept: Record<string, string> = {}
   for (const [name, value] of Object.entries(env)) if (value !== undefined && KEPT_VARIABLES.test(name)) kept[name] = value
   return { ...kept, ...extra }
 }
+
+const SANDBOX_VARIABLES = /^(SystemRoot|windir|TZ)$/i
+
+const sandboxEnvironment = (env: Record<string, string | undefined>): Record<string, string | undefined> =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => SANDBOX_VARIABLES.test(name)))
 
 const toLine = (message: unknown): string => JSON.stringify(message).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029') + '\n'
 
@@ -101,6 +107,7 @@ interface Pending {
 export interface PluginProcessOptions {
   /** The program that runs the plug-in's script: the app's own Bun (the tests use Node). */
   runtime?: string
+  sandbox?: string
   /** How long a request may go without an answer or progress. */
   timeoutMs?: number
   /** A plug-in without requests for this long is stopped; the next request starts it again. 0: never. */
@@ -113,6 +120,8 @@ export interface PluginProcessOptions {
   onEvent?: (name: string, payload: unknown) => void
   /** The process ended without being stopped, e.g. crashed; with why. */
   onEnded?: (reason: string) => void
+  onGone?: () => void
+  mayStart?: (plugin: InstalledPlugin) => boolean
 }
 
 export interface CallOptions {
@@ -122,12 +131,19 @@ export interface CallOptions {
 
 // a plug-in that holds a model takes much memory (the Sentence-BERT one about 800 MB): it stops after a minute
 // without requests, and starts again in a few seconds when needed
-const DEFAULTS = { timeoutMs: 120_000, idleMs: 60_000 }
+const DEFAULTS = { timeoutMs: 120_000, idleMs: 60_000, sandbox: join(import.meta.dirname, 'pluginSandbox.ts') }
 const PING_MS = 1000
 /** The last lines a plug-in wrote to stderr, for the error when it ends unexpectedly. */
 const STDERR_LINES = 5
 
-export class PluginTimeout extends Error {}
+export class PluginTimeout extends Error {
+  constructor(
+    message: string,
+    readonly reported = false
+  ) {
+    super(message)
+  }
+}
 
 /** A running plug-in: started on the first request, stopped when idle, started again when it ended. */
 export class PluginProcess {
@@ -138,7 +154,7 @@ export class PluginProcess {
   private stops = 0
   private stderr: string[] = []
   private idleTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
+  private readonly o: Required<Pick<PluginProcessOptions, 'runtime' | 'sandbox' | 'timeoutMs' | 'idleMs'>> & PluginProcessOptions
 
   constructor(
     readonly plugin: InstalledPlugin,
@@ -182,17 +198,22 @@ export class PluginProcess {
 
   /** Starts the process if it is not running, e.g. to check that it starts. */
   ensureStarted(): void {
-    this.start()
+    if (this.mayStart()) this.start()
   }
 
   stop(): void {
     this.stops++
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.idleTimer = null
+    this.release()?.kill()
+    this.failAll(new Error(`${this.plugin.manifest.name} was stopped`))
+  }
+
+  private release(): ChildProcess | null {
     const child = this.child
     this.child = null
-    child?.kill()
-    this.failAll(new Error(`${this.plugin.manifest.name} was stopped`))
+    if (child) this.o.onGone?.()
+    return child
   }
 
   private request(message: Record<string, unknown>, onProgress?: (progress: Progress) => void, timeoutMs?: number): Promise<unknown> {
@@ -203,6 +224,7 @@ export class PluginProcess {
         return this.request(message, onProgress, timeoutMs)
       })
     }
+    if (!this.mayStart()) return Promise.reject(new Error(`${this.plugin.manifest.name} was changed outside BrainSpace and does not run until you agree to it`))
     const child = this.start()
     const id = ++this.lastId
     if (this.idleTimer) clearTimeout(this.idleTimer)
@@ -247,27 +269,34 @@ export class PluginProcess {
     child.stdin!.write(toLine({ id, op: 'call', name: HELLO, args: [] }))
   }
 
+  private mayStart(): boolean {
+    return this.child !== null || this.o.mayStart?.(this.plugin) !== false
+  }
+
   private start(): ChildProcess {
     if (this.child) return this.child
-    const main = join(this.plugin.dir, this.plugin.manifest.main ?? '')
-    const child = spawn(this.o.runtime, [main], {
-      cwd: this.plugin.dir,
+    const { api, main, permissions } = this.plugin.manifest
+    const script = join(this.plugin.dir, main ?? '')
+    const sandboxed = runsInSandbox(api, main !== undefined, permissions)
+    const child = spawn(this.o.runtime, sandboxed ? [this.o.sandbox, script] : [script], {
+      cwd: sandboxed ? dirname(this.o.sandbox) : this.plugin.dir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: pluginEnvironment(process.env, this.o.env)
+      env: sandboxed ? sandboxEnvironment(process.env) : pluginEnvironment(process.env, this.o.env)
     })
     this.child = child
     this.stderr = []
-    readLines(child.stdout, (line) => this.receive(line))
+    readLines(child.stdout, (line) => this.receive(child, line))
     createInterface({ input: child.stderr }).on('line', (line) => {
       this.stderr = [...this.stderr, line].slice(-STDERR_LINES)
     })
     const ended = (reason: string): void => {
       if (this.child !== child) return
-      this.child = null
+      this.release()
       const detail = this.stderr.length ? `: ${this.stderr.join(' / ')}` : ''
       const message = `${this.plugin.manifest.name} ${reason}${detail}`
-      this.failAll(new Error(message))
-      this.o.onEnded?.(message)
+      const hung = this.probing !== null
+      this.failAll(hung || sandboxed ? new PluginTimeout(message, !hung) : new Error(message))
+      if (!hung) this.o.onEnded?.(message)
     }
     child.on('error', (e) => ended(`could not start (${e.message})`))
     child.on('exit', (code, signal) => ended(`ended (${signal ?? `code ${code}`})`))
@@ -276,7 +305,7 @@ export class PluginProcess {
     return child
   }
 
-  private receive(line: string): void {
+  private receive(child: ChildProcess, line: string): void {
     let message: { id?: unknown; progress?: Progress; result?: unknown; error?: unknown; host?: unknown; args?: unknown; event?: unknown; payload?: unknown }
     try {
       message = JSON.parse(line) as typeof message
@@ -285,7 +314,7 @@ export class PluginProcess {
     }
     if (!message || typeof message !== 'object') return
     if (isText(message.event)) return this.tell(message.event, message.payload)
-    if (isText(message.host) && typeof message.id === 'number') return void this.answerHost(message.id, message.host, Array.isArray(message.args) ? message.args : [])
+    if (isText(message.host) && typeof message.id === 'number') return void this.answerHost(child, message.id, message.host, Array.isArray(message.args) ? message.args : [])
     const p = typeof message.id === 'number' ? this.pending.get(message.id) : undefined
     if (!p) return
     if (message.progress) {
@@ -310,7 +339,8 @@ export class PluginProcess {
     }
   }
 
-  private async answerHost(id: number, name: string, args: unknown[]): Promise<void> {
+  private async answerHost(child: ChildProcess, id: number, name: string, args: unknown[]): Promise<void> {
+    if (this.child !== child && name.startsWith('fetch.')) return
     let reply: Record<string, unknown>
     try {
       if (!this.o.onHost) throw new Error('The app does not answer plug-ins here')
@@ -319,7 +349,7 @@ export class PluginProcess {
       reply = { reply: id, error: e instanceof Error ? e.message : String(e) }
     }
     // the plug-in may have ended while the app was working on its question
-    this.child?.stdin?.write(toLine(reply))
+    if (this.child === child) child.stdin!.write(toLine(reply))
   }
 
   private idleLater(): void {
@@ -330,9 +360,7 @@ export class PluginProcess {
   }
 
   private restartLater(): void {
-    const child = this.child
-    this.child = null
-    child?.kill()
+    this.release()?.kill()
     this.failAll(new PluginTimeout(`${this.plugin.manifest.name} did not answer in time`))
   }
 
