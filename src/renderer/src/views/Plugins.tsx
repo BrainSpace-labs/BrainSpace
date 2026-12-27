@@ -22,6 +22,7 @@ const STATUS: Record<PluginStatus, { label: string; style: string }> = {
   checking: { label: 'Checking…', style: styles.statusChecking },
   failed: { label: 'Turned off: failed its check', style: styles.statusFailed },
   disabled: { label: 'Off', style: styles.statusDisabled },
+  blocked: { label: 'Blocked', style: styles.statusFailed },
   waiting: { label: 'Waiting for another plug-in', style: styles.statusChecking },
   unconfirmed: { label: 'Needs your agreement', style: styles.statusFailed }
 }
@@ -178,7 +179,7 @@ function PluginRow({ plugin, plugins, notify, onReview, onUninstall }: { plugin:
         </div>
         <div className={styles.controls}>
           <span className={`${styles.status} ${status.style}`}>
-            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' || plugin.status === 'unconfirmed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
+            {plugin.status === 'checking' ? <Spinner /> : plugin.status === 'failed' || plugin.status === 'blocked' || plugin.status === 'unconfirmed' ? <TriangleAlertIcon /> : plugin.status === 'ok' ? <CheckIcon /> : null}
             {status.label}
           </span>
           <label className="switch">
@@ -187,7 +188,7 @@ function PluginRow({ plugin, plugins, notify, onReview, onUninstall }: { plugin:
               role="switch"
               aria-label={`Turn ${plugin.name} ${plugin.enabled ? 'off' : 'on'}`}
               checked={plugin.enabled}
-              disabled={plugin.status === 'checking'}
+              disabled={plugin.status === 'checking' || plugin.status === 'blocked'}
               onChange={(e) => void run(() => window.api.pluginSetEnabled(plugin.id, e.target.checked))}
             />
             <span className="switch-track" />
