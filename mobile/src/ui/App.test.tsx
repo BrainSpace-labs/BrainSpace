@@ -232,3 +232,32 @@ it('keeps the decks when a later refresh fails', async () => {
   expect(text()).toContain('Biology')
   expect(text()).toContain('Could not refresh the decks: disk error')
 })
+
+it('asks a handwriting card with a box to draw in, and shows the ratings after it', async () => {
+  stored = [deck(1)]
+  api.decks.mockImplementation(() => Promise.resolve(stored))
+  api.study.mockResolvedValue({
+    item: {
+      card: { id: 1, front: '水', back: 'water' },
+      intervals: ['1m', '6m', '10m', '4d'],
+      queue: 'review',
+      bookmarked: false,
+      presentation: { type: 'handwriting', index: 0, question: '', text: '水' },
+      handwritingStart: 'known'
+    },
+    counts: { new: 0, learning: 0, review: 1 },
+    nextLearningAt: null,
+    showQuestionWithAnswer: true
+  })
+  await render()
+  await click('Study now')
+  const area = host.querySelector('article')!
+  expect(area.textContent).toContain('water')
+  expect(area.textContent).not.toContain('水')
+  expect(area.querySelector('[aria-label="Drawing box 1 of 1"]')).not.toBeNull()
+  await settle(() => area.click())
+  expect(area.textContent).not.toContain('水')
+  await click('Don’t know')
+  expect(area.textContent).toContain('水')
+  expect(host.textContent).toContain('Good')
+})

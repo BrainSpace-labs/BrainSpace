@@ -75,6 +75,16 @@
   border-radius: 0.5rem;
 }
 
+.handwriting {
+  margin-top: 1.25rem;
+  font-size: 1rem;
+}
+
+.handwritingQuestion {
+  margin: 0;
+  font-weight: 600;
+}
+
 .divider {
   margin: 1.5rem 0;
   border: 0;

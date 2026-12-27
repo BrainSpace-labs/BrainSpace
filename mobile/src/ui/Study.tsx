@@ -1,8 +1,11 @@
 import { Undo2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StudySession } from '../../../src/shared/api'
+import { asksBack, plainText } from '../../../src/shared/cardTypes'
+import { handwritingLang } from '../../../src/shared/handwriting'
 import type { Rating } from '../../../src/shared/scheduler/fsrs'
 import { CardContent } from '../../../src/renderer/src/components/CardContent'
+import { Handwriting } from '../../../src/renderer/src/components/Handwriting'
 import { Button } from '../../../src/renderer/src/components/shadcn/button'
 import { errorMessage, plural, type Notify } from '../../../src/renderer/src/util'
 import { CountsLine } from './Learn'
@@ -23,18 +26,20 @@ const RATINGS: { rating: Rating; label: string; className: string }[] = [
 
 /**
  * A study session over the whole screen: the question, a tap to show the answer, then four ratings under the thumb.
- * Cards are asked as themselves (front, then back), or reversed; the other card types are for the desktop.
+ * Cards are asked as themselves (front, then back), reversed, or as handwriting; the other card types are for the desktop.
  */
 export function Study({ target, onClose, notify }: { target: StudyTarget; onClose: () => void; notify: Notify }) {
   const [session, setSession] = useState<StudySession | null>(null)
   const [revealed, setRevealed] = useState(false)
   const [answered, setAnswered] = useState(0)
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const shownAt = useRef(Date.now())
   const scroller = useRef<HTMLDivElement>(null)
 
   const next = useCallback(async () => {
     setSession(await window.api.study(target.ids))
+    setAttempt((n) => n + 1)
     setRevealed(false)
     shownAt.current = Date.now()
     scroller.current?.scrollTo(0, 0)
@@ -68,7 +73,8 @@ export function Study({ target, onClose, notify }: { target: StudyTarget; onClos
     })
 
   const item = session?.item ?? null
-  const reversed = item?.presentation.type === 'reversed'
+  const reversed = item !== null && asksBack(item.presentation, item.card.front)
+  const handwriting = item?.presentation.type === 'handwriting' ? item.presentation : null
   const question = item && (reversed ? item.card.back : item.card.front)
   const answer = item && (reversed ? item.card.front : item.card.back)
 
@@ -103,9 +109,26 @@ export function Study({ target, onClose, notify }: { target: StudyTarget; onClos
         session &&
         item && (
           <>
-            <div ref={scroller} className={styles.cardArea} onClick={() => !revealed && setRevealed(true)}>
+            <div ref={scroller} className={styles.cardArea} onClick={() => !revealed && !handwriting && setRevealed(true)}>
               <article className={`card-face ${styles.card}`}>
-                {(!revealed || session.showQuestionWithAnswer) && <CardContent key={`q${item.card.id}`} content={question!} side="front" cardId={item.card.id} />}
+                {(!revealed || session.showQuestionWithAnswer) &&
+                  (handwriting?.question ? (
+                    <p className={styles.handwritingQuestion}>{handwriting.question}</p>
+                  ) : (
+                    <CardContent key={`q${item.card.id}`} content={question!} side="front" cardId={item.card.id} />
+                  ))}
+                {handwriting && (
+                  <div className={styles.handwriting}>
+                    <Handwriting
+                      key={attempt}
+                      text={handwriting.text}
+                      lang={handwritingLang(handwriting.text, plainText(`${item.card.front} ${item.card.back}`))}
+                      start={item.handwritingStart ?? 'new'}
+                      checked={revealed}
+                      onDone={() => setRevealed(true)}
+                    />
+                  </div>
+                )}
                 {revealed && (
                   <>
                     {session.showQuestionWithAnswer && <hr className={styles.divider} />}
@@ -125,9 +148,11 @@ export function Study({ target, onClose, notify }: { target: StudyTarget; onClos
                   ))}
                 </div>
               ) : (
-                <Button className={styles.wide} onClick={() => setRevealed(true)}>
-                  Show answer
-                </Button>
+                !handwriting && (
+                  <Button className={styles.wide} onClick={() => setRevealed(true)}>
+                    Show answer
+                  </Button>
+                )
               )}
             </footer>
           </>
