@@ -21,8 +21,8 @@ importers:
         specifier: ^8.1.5
         version: 8.1.6(@capacitor/core@8.7.1)
       '@capacitor/ios':
-        specifier: ^8.6.0
-        version: 8.7.1(@capacitor/core@8.7.1)
+        specifier: ^8.7.2
+        version: 8.7.2(@capacitor/core@8.7.1)
       '@capacitor/keyboard':
         specifier: ^8.0.6
         version: 8.0.6(@capacitor/core@8.7.1)
@@ -363,8 +363,8 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=8.0.0'
 
-  '@capacitor/ios@8.7.1':
-    resolution: {integrity: sha512-FQD0pshjQnU9KsysiGEdn9hkllna41SPTMCiX3Dj/9fN7mqOzPz+eJiQuukej/7mfJQAGVgMa9QDTfWlnhZ85w==}
+  '@capacitor/ios@8.7.2':
+    resolution: {integrity: sha512-N4xZ+yfH97ASNHBj7FzDlnDlKzQ9PPuoJ/8xNlCe79LtseIeQVwg31nxftYvV/6VNC8LbbBo89smoPTpnj4qig==}
     peerDependencies:
       '@capacitor/core': ^8.7.0
 
@@ -4009,7 +4009,7 @@ snapshots:
       '@capacitor/core': 8.7.1
       '@capacitor/synapse': 1.0.4
 
-  '@capacitor/ios@8.7.1(@capacitor/core@8.7.1)':
+  '@capacitor/ios@8.7.2(@capacitor/core@8.7.1)':
     dependencies:
       '@capacitor/core': 8.7.1
 
