@@ -37,6 +37,15 @@ it('registers the AppImage once, and again when it moved', async () => {
   expect(readFileSync(join(dataHome, 'applications/brainspace-links.desktop'), 'utf8')).toContain('Exec="/b/BrainSpace.AppImage" %u')
 })
 
+it('tries again to register the AppImage after it failed', async () => {
+  const dataHome = mkdtempSync(join(tmpdir(), 'bs-links-'))
+  const register = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('no xdg-mime')).mockResolvedValue()
+  await expect(openLinksWithAppImage('/a/BrainSpace.AppImage', dataHome, register)).rejects.toThrow('no xdg-mime')
+  await openLinksWithAppImage('/a/BrainSpace.AppImage', dataHome, register)
+  expect(register).toHaveBeenCalledTimes(2)
+  rmSync(dataHome, { recursive: true, force: true })
+})
+
 it('registers the launcher beside its program on Windows, once', async () => {
   const command = '"C:\\Apps\\BrainSpace\\bin\\launcher.exe" "%1"'
   const added: string[][] = []

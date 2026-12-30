@@ -14,9 +14,13 @@ export function handToRunningApp(socketPath: string, address: string, answerMs =
       socket.destroy()
       resolve(taken)
     }
-    const limit = setTimeout(() => finish(false), answerMs)
+    let isConnected = false
+    const limit = setTimeout(() => finish(isConnected), answerMs)
     socket.setEncoding('utf8')
-    socket.on('connect', () => socket.write(`${address}\n`))
+    socket.on('connect', () => {
+      isConnected = true
+      socket.write(`${address}\n`)
+    })
     socket.on('data', (chunk: string) => {
       answer += chunk
       if (answer.startsWith(TAKEN)) finish(true)

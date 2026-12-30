@@ -85,6 +85,15 @@ if (joinAddressAtStart && (await handLinkToRunningApp(appSocket, joinAddressAtSt
   process.exit(0)
   await new Promise(() => {})
 }
+const earlyAddresses: string[] = []
+let takeAddress = (address: string): void => void earlyAddresses.push(address)
+const laterStarts =
+  process.platform !== 'darwin' && !smokeTest
+    ? await takeAddressesFromLaterStarts(appSocket, (address) => takeAddress(address)).catch((error: unknown) => {
+        console.error('links from the browser cannot reach this window', error)
+        return null
+      })
+    : null
 
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
@@ -233,6 +242,10 @@ const openJoinAddress = (address: string): boolean => {
   emit('sharedSpaces:linkOpened')
   return true
 }
+takeAddress = (address) => {
+  if (openJoinAddress(address)) win?.activate()
+}
+earlyAddresses.forEach(takeAddress)
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
   if (openJoinAddress(e.data.url)) return
   const url = new URL(e.data.url)
@@ -429,15 +442,6 @@ if (!smokeTest) {
 }
 Utils.onNotificationClick(() => win?.activate())
 
-const laterStarts =
-  process.platform !== 'darwin' && !smokeTest
-    ? await takeAddressesFromLaterStarts(appSocket, (address) => {
-        if (openJoinAddress(address)) win?.activate()
-      }).catch((error: unknown) => {
-        console.error('links from the browser cannot reach this window', error)
-        return null
-      })
-    : null
 if (!smokeTest) openLinksFromBrowser(!dev).catch((error: unknown) => console.error('registering for links from the browser failed', error))
 
 if (mcp.config().enabled) await mcp.start()

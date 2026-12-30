@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { joinLinkOf } from '../shared/sharedSpaces'
@@ -73,7 +73,12 @@ export async function openLinksWithAppImage(
   if (contentOf(file) === launcher) return
   mkdirSync(applications, { recursive: true })
   writeFileSync(file, launcher)
-  await register()
+  try {
+    await register()
+  } catch (error) {
+    rmSync(file, { force: true })
+    throw error
+  }
 }
 
 const WINDOWS_SCHEME = 'HKCU\\Software\\Classes\\brainspace'

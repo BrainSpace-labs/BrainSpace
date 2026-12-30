@@ -37,11 +37,11 @@ describe.skipIf(process.platform === 'win32')('a second start of the app', () =>
     expect(await handToRunningApp(socketPath, 'brainspace://join?link=a')).toBe(false)
   })
 
-  it('keeps its address when the running app does not answer', async () => {
+  it('leaves its address with a running app that is too busy to answer', async () => {
     const silent = createServer((socket) => socket.resume())
     servers.push(silent)
     await new Promise<void>((resolve) => silent.listen(socketPath, resolve))
-    expect(await handToRunningApp(socketPath, 'brainspace://join?link=a', 50)).toBe(false)
+    expect(await handToRunningApp(socketPath, 'brainspace://join?link=a', 50)).toBe(true)
   })
 
   it('takes over from an app that crashed', async () => {
