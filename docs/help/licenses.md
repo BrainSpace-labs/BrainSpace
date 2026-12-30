@@ -1,7 +1,7 @@
 # Third-party licenses
 
 BrainSpace is free software under the GNU Affero General Public License 3.0. It is built with the open-source
-parts below, 390 in all, whose code is in the app. Each is listed with its license, and the license texts
+parts below, 394 in all, whose code is in the app. Each is listed with its license, and the license texts
 follow, each one once with the parts that come with it.
 
 <!-- Written by scripts/licenses.mjs (pnpm licenses); do not change it by hand. -->
@@ -47,13 +47,13 @@ follow, each one once with the parts that come with it.
 | @codemirror/search | 6.7.3 | MIT |
 | @codemirror/state | 6.7.6 | MIT |
 | @codemirror/streamparser | 6.0.0 | MIT |
-| @codemirror/view | 6.44.2 | MIT |
+| @codemirror/view | 6.44.5 | MIT |
 | @date-fns/tz | 1.5.0 | MIT |
-| @floating-ui/core | 1.8.0 | MIT |
-| @floating-ui/dom | 1.8.0 | MIT |
-| @floating-ui/react-dom | 2.1.9 | MIT |
-| @floating-ui/utils | 0.2.12 | MIT |
-| @hono/node-server | 2.1.5 | MIT |
+| @floating-ui/core | 1.8.1 | MIT |
+| @floating-ui/dom | 1.8.1 | MIT |
+| @floating-ui/react-dom | 2.1.10 | MIT |
+| @floating-ui/utils | 0.2.13 | MIT |
+| @hono/node-server | 2.2.0 | MIT |
 | @jitl/quickjs-ffi-types | 0.32.0 | MIT |
 | @jitl/quickjs-singlefile-mjs-release-sync | 0.32.0 | MIT |
 | @lexical/a11y | 0.54.0 | MIT |
@@ -87,8 +87,9 @@ follow, each one once with the parts that come with it.
 | @lezer/xml | 1.0.6 | MIT |
 | @lezer/yaml | 1.0.4 | MIT |
 | @marijn/find-cluster-break | 1.0.4 | MIT |
-| @modelcontextprotocol/sdk | 1.32.2 | MIT |
-| @noble/hashes | 2.4.0 | MIT |
+| @modelcontextprotocol/sdk | 1.32.3 | MIT |
+| @noble/hashes | 2.5.0 | MIT |
+| @noble/hashes | 2.5.1 | MIT |
 | @pdf-lib/standard-fonts | 1.0.0 | MIT |
 | @pdf-lib/upng | 1.0.1 | MIT |
 | @preact/signals-core | 1.14.5 | MIT |
@@ -153,7 +154,7 @@ follow, each one once with the parts that come with it.
 | @radix-ui/react-use-size | 1.1.6 | MIT |
 | @radix-ui/react-visually-hidden | 1.2.14 | MIT |
 | @radix-ui/rect | 1.1.4 | MIT |
-| @scure/bip39 | 2.4.0 | MIT |
+| @scure/bip39 | 2.5.0 | MIT |
 | @sqlite.org/sqlite-wasm | 3.54.1-build1 | Apache-2.0 |
 | @types/debug | 4.1.13 | MIT |
 | @types/estree | 1.0.11 | MIT |
@@ -162,14 +163,16 @@ follow, each one once with the parts that come with it.
 | @types/katex | 0.16.8 | MIT |
 | @types/mdast | 4.0.4 | MIT |
 | @types/ms | 2.1.0 | MIT |
-| @types/react | 19.3.3 | MIT |
+| @types/react | 19.3.4 | MIT |
 | @types/react-dom | 19.3.0 | MIT |
 | @types/unist | 2.0.11 | MIT |
 | @types/unist | 3.0.3 | MIT |
 | @ungap/structured-clone | 1.4.0 | ISC |
 | accepts | 2.0.0 | MIT |
-| ajv | 8.20.0 | MIT |
+| ajv | 8.21.0 | MIT |
 | ajv-formats | 3.0.1 | MIT |
+| async-function | 1.0.0 | MIT |
+| async-generator-function | 1.0.0 | MIT |
 | bail | 2.0.2 | MIT |
 | body-parser | 2.4.0 | MIT |
 | bytes | 3.1.2 | MIT |
@@ -190,7 +193,7 @@ follow, each one once with the parts that come with it.
 | cookie-signature | 1.2.2 | MIT |
 | cors | 2.8.6 | MIT |
 | crelt | 1.0.7 | MIT |
-| cross-spawn | 7.0.6 | MIT |
+| cross-spawn | 7.1.2 | MIT |
 | csstype | 3.2.4 | MIT |
 | d3-dispatch | 3.0.2 | ISC |
 | d3-force | 3.0.1 | ISC |
@@ -203,11 +206,11 @@ follow, each one once with the parts that come with it.
 | dequal | 2.0.3 | MIT |
 | detect-node-es | 1.1.0 | MIT |
 | devlop | 1.1.0 | MIT |
-| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
+| dompurify | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | dunder-proto | 1.0.1 | MIT |
 | ee-first | 1.1.1 | MIT |
 | electrobun | 2.0.8 | MIT |
-| encodeurl | 2.0.0 | MIT |
+| encodeurl | 2.0.3 | MIT |
 | es-define-property | 1.0.1 | MIT |
 | es-errors | 1.3.0 | MIT |
 | es-object-atoms | 1.1.2 | MIT |
@@ -217,11 +220,11 @@ follow, each one once with the parts that come with it.
 | etag | 1.8.1 | MIT |
 | event-target-polyfill | 0.0.4 | MIT |
 | eventsource | 3.0.7 | MIT |
-| eventsource-parser | 3.1.1 | MIT |
+| eventsource-parser | 3.1.2 | MIT |
 | express | 5.3.0 | MIT |
-| express-rate-limit | 8.7.1 | MIT |
+| express-rate-limit | 8.7.6 | MIT |
 | extend | 3.0.2 | MIT |
-| fast-deep-equal | 3.1.3 | MIT |
+| fast-deep-equal | 3.1.5 | MIT |
 | fast-uri | 3.1.9 | BSD-3-Clause |
 | fflate | 0.8.3 | MIT |
 | finalhandler | 2.1.1 | MIT |
@@ -229,7 +232,8 @@ follow, each one once with the parts that come with it.
 | fresh | 2.0.0 | MIT |
 | function-bind | 1.1.2 | MIT |
 | fzstd | 0.1.1 | MIT |
-| get-intrinsic | 1.3.0 | MIT |
+| generator-function | 2.0.1 | MIT |
+| get-intrinsic | 1.3.1 | MIT |
 | get-nonce | 1.0.1 | MIT |
 | get-proto | 1.0.1 | MIT |
 | gopd | 1.2.0 | MIT |
@@ -238,14 +242,14 @@ follow, each one once with the parts that come with it.
 | hasown | 2.0.4 | MIT |
 | hast-util-to-jsx-runtime | 2.3.7 | MIT |
 | hast-util-whitespace | 3.0.0 | MIT |
-| highlight.js | 11.12.0 | BSD-3-Clause |
-| hono | 4.13.14 | MIT |
+| highlight.js | 11.13.0 | BSD-3-Clause |
+| hono | 4.13.28 | MIT |
 | html-url-attributes | 3.0.1 | MIT |
 | http-errors | 2.0.1 | MIT |
 | iconv-lite | 0.7.3 | MIT |
 | inherits | 2.0.4 | ISC |
 | inline-style-parser | 0.2.9 | MIT |
-| ip-address | 10.7.5 | MIT |
+| ip-address | 10.7.8 | MIT |
 | ipaddr.js | 1.9.1 | MIT |
 | is-alphabetical | 2.0.1 | MIT |
 | is-alphanumerical | 2.0.1 | MIT |
@@ -255,16 +259,16 @@ follow, each one once with the parts that come with it.
 | is-promise | 4.0.0 | MIT |
 | isexe | 2.0.0 | ISC |
 | isomorphic.js | 0.2.5 | MIT |
-| jose | 6.2.13 | MIT |
+| jose | 6.3.1 | MIT |
 | json-schema-traverse | 1.0.0 | MIT |
 | json-schema-typed | 8.0.2 | BSD-2-Clause |
 | katex | 0.16.47 | MIT |
 | lexical | 0.54.0 | MIT |
-| lib0 | 0.2.120 | MIT |
+| lib0 | 0.2.121 | MIT |
 | longest-streak | 3.1.0 | MIT |
-| lucide-react | 1.88.0 | ISC |
+| lucide-react | 1.96.0 | ISC |
 | markdown-table | 3.1.0 | MIT |
-| marked | 18.4.0 | MIT |
+| marked | 18.4.4 | MIT |
 | math-intrinsics | 1.1.0 | MIT |
 | mathjax-full | 3.2.2 | Apache-2.0 |
 | mdast-util-find-and-replace | 3.0.4 | MIT |
@@ -321,7 +325,7 @@ follow, each one once with the parts that come with it.
 | ms | 2.1.3 | MIT |
 | negotiator | 1.1.0 | MIT |
 | object-assign | 4.1.1 | MIT |
-| object-inspect | 1.13.4 | MIT |
+| object-inspect | 1.14.0 | MIT |
 | on-finished | 2.4.2 | MIT |
 | once | 1.4.0 | ISC |
 | pako | 1.0.11 | (MIT AND Zlib) |
@@ -332,20 +336,20 @@ follow, each one once with the parts that come with it.
 | path-to-regexp | 8.4.2 | MIT |
 | pdf-lib | 1.17.1 | MIT |
 | pdfjs-dist | 6.5.438 | Apache-2.0 |
-| pkce-challenge | 5.0.1 | MIT |
+| pkce-challenge | 5.0.2 | MIT |
 | property-information | 7.2.0 | MIT |
 | proxy-addr | 2.0.8 | MIT |
-| qs | 6.17.0 | BSD-3-Clause |
+| qs | 6.17.2 | BSD-3-Clause |
 | quickjs-emscripten-core | 0.32.0 | MIT |
 | radix-ui | 1.8.2 | MIT |
 | range-parser | 1.3.0 | MIT |
 | raw-body | 3.0.2 | MIT |
 | react | 19.3.1 | MIT |
-| react-day-picker | 10.0.2 | MIT |
+| react-day-picker | 10.0.3 | MIT |
 | react-dom | 19.3.1 | MIT |
 | react-markdown | 10.1.0 | MIT |
 | react-remove-scroll | 2.7.2 | MIT |
-| react-remove-scroll-bar | 2.3.8 | MIT |
+| react-remove-scroll-bar | 2.3.9 | MIT |
 | react-style-singleton | 2.2.3 | MIT |
 | remark-breaks | 4.0.0 | MIT |
 | remark-gfm | 4.0.1 | MIT |
@@ -354,7 +358,7 @@ follow, each one once with the parts that come with it.
 | remark-rehype | 11.1.2 | MIT |
 | remark-stringify | 11.0.0 | MIT |
 | require-from-string | 2.0.2 | MIT |
-| router | 2.2.0 | MIT |
+| router | 2.3.0 | MIT |
 | safer-buffer | 2.1.2 | MIT |
 | scheduler | 0.28.0 | MIT |
 | send | 1.2.1 | MIT |
@@ -922,7 +926,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-For **@noble/hashes**:
+For **@noble/hashes**, **@noble/hashes**:
 
 ```text
 The MIT License (MIT)
@@ -1190,6 +1194,32 @@ For **ajv-formats**:
 MIT License
 
 Copyright (c) 2020 Evgeny Poberezkin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **async-function**, **async-generator-function**:
+
+```text
+MIT License
+
+Copyright (c) 2016 EduardoRFS
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -2569,6 +2599,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+For **generator-function**:
+
+```text
+Copyright (c) 2015 Tiancheng “Timothy” Gu
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 For **get-intrinsic**:
@@ -4877,7 +4919,33 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-For **react-remove-scroll-bar**, **remark-math**:
+For **react-remove-scroll-bar**:
+
+```text
+MIT License
+
+Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+For **remark-math**:
 
 ```text
 (MIT: the package has no license file of its own)
