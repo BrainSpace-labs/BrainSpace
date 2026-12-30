@@ -1,8 +1,8 @@
 {
   "repository": "BrainSpace-labs/BrainSpace-Server",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "sha256": {
-    "amd64": "1a87b7595c0a6fcb4ded52bee5e8e4bb67f30e8675ceb32bd64fb84c4e06e356",
-    "arm64": "cfd2cc10649fbb89837c4eab2fd1dd85e4c4471da15e2c2334992b3f9cc5a37d"
+    "amd64": "50b26f2c6724f6373c48f6bb6a32c1b18563f74715fda77b8e4c7635c3fb2917",
+    "arm64": "f27445278d46956611d8955afdfb47999c8f5f268e7d3a0b5ef9b74cf8f08f70"
   }
 }
