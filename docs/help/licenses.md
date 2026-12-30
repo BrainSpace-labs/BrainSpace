@@ -11,10 +11,10 @@ follow, each one once with the parts that come with it.
 | Part | Version | License |
 | --- | --- | --- |
 | @capacitor/android | 8.7.1 | MIT |
-| @capacitor/app | 8.1.2 | MIT |
+| @capacitor/app | 8.1.3 | MIT |
 | @capacitor/core | 8.7.1 | MIT |
-| @capacitor/filesystem | 8.1.6 | MIT |
-| @capacitor/ios | 8.7.1 | MIT |
+| @capacitor/filesystem | 8.1.7 | MIT |
+| @capacitor/ios | 8.7.2 | MIT |
 | @capacitor/keyboard | 8.0.6 | MIT |
 | @capacitor/share | 8.0.3 | MIT |
 | @capacitor/synapse | 1.0.4 | ISC |
