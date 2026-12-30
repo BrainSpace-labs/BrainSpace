@@ -1,6 +1,6 @@
 import { CloudDownload, FileDown, Plus } from 'lucide-react'
 import type { Counts, DeckInfo } from '../../../src/shared/api'
-import { sharedSpaceOf, type SharedSpaceSummary } from '../../../src/shared/sharedSpaces'
+import { sharedWith, type SharedSpaceSummary } from '../../../src/shared/sharedSpaces'
 import { Button } from '../../../src/renderer/src/components/shadcn/button'
 import { Spinner } from '../../../src/renderer/src/components/shadcn/spinner'
 import { sharedLabel, spaceName, topDeck } from '../../../src/renderer/src/sharedSpaces'
@@ -50,7 +50,7 @@ function groupsOf(decks: DeckInfo[], spaces: readonly SharedSpaceSummary[]): Dec
   const own: DeckGroup = { key: '', heading: 'Decks', path: '', decks: [] }
   const shared = spaces.map((space): DeckGroup => ({ key: space.doc, heading: spaceName(space.path), note: sharedLabel(space), path: space.path, decks: [] }))
   for (const deck of decks) {
-    const space = sharedSpaceOf(spaces, topDeck(decks, deck.id)?.folderPath ?? '')
+    const space = sharedWith(spaces, topDeck(decks, deck.id)?.folderPath ?? '')
     const group = shared.find(({ key }) => key === space?.doc) ?? own
     group.decks.push(deck)
   }

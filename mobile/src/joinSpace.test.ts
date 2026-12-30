@@ -67,9 +67,8 @@ async function computer(user: string): Promise<Computer> {
 function phone(user: string): Phone {
   const made: Phone = makePhone(
     dir,
-    (name, payload) => {
-      if (name !== 'sync:openPage') return
-      void fillInSignIn(String(payload), user, `password of ${user}`).then((back) => {
+    (page) => {
+      void fillInSignIn(page, user, `password of ${user}`).then((back) => {
         expect(back.href).toMatch(/^brainspace:\/\/signed-in\?/)
         expect(made.sync.answerSignIn(back.href.replace(/state=[^&]*/, 'state=other'))).toBe(false)
         expect(made.sync.answerSignIn(back.href)).toBe(true)
@@ -168,6 +167,14 @@ describe.skipIf(!available)('joining a shared space on the phone', () => {
     expect(fronts(p)).toEqual(['What is a ring?'])
     expect(fronts(carl)).toEqual(['What is a ring?'])
   }, 60_000)
+
+  it('ends the sign-in when the phone cannot open its page', async () => {
+    const p = makePhone(dir, () => {
+      throw new Error('No app on this device can open the page')
+    })
+    running.push(p)
+    await expect(p.sync.signIn(server.url, 'browser')).rejects.toThrow('No app on this device can open the page')
+  })
 
   it('gets spaces joined on the computer, and joins again after signing out', async () => {
     const dora = await computer('dora')

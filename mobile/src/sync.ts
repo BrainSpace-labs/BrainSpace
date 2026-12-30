@@ -91,7 +91,7 @@ export class PhoneSync extends SyncCore {
       changed: (change) => host.emit('data:changed', change),
       onPresence: (presence) => host.emit('sync:presence', presence),
       onSharedSpaces: (spaces) => host.emit('sharedSpaces:changed', spaces),
-      openExternal: (page) => host.emit('sync:openPage', page),
+      openExternal: (page) => host.call('sync:openPage', [page]) as Promise<void>,
       deviceName,
       fetch: serverFetch(host)
     })

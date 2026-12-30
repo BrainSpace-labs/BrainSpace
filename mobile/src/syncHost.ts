@@ -51,8 +51,14 @@ const filesOf = (target: OwnTarget): Files => {
   return found
 }
 
+export async function openPage(url: string): Promise<void> {
+  if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
+  await native.openPage({ url })
+}
+
 /** What the worker asks the window for (dispatch.ts's host channels). */
 export const syncHost = {
+  'sync:openPage': openPage,
   'sync:request': async (url: string, request: ServerRequest): Promise<ServerAnswer> => {
     const response = await nativeFetch(url, request as RequestInit)
     return { status: response.status, headers: Object.fromEntries(response.headers.entries()), body: new Uint8Array(await response.arrayBuffer()) }

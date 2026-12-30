@@ -28,5 +28,6 @@ it('takes the join link out of the address a web page opens the app with', () =>
   const link = `https://sync.example.org/join/${'1f'.repeat(16)}#${'k3'.repeat(21)}y`
   const address = `brainspace://join?link=${encodeURIComponent(link)}`
   expect(joinLinkOf(address)).toBe(link)
+  expect(joinLinkOf(address.replace('brainspace://join?', 'brainspace://join/?'))).toBe(link)
   for (const wrong of ['', link, address.replace('join?', 'open?'), 'brainspace://join', `brainspace://join?link=${encodeURIComponent(`see ${link}`)}`, `https://join?link=${encodeURIComponent(link)}`]) expect(joinLinkOf(wrong)).toBeNull()
 })

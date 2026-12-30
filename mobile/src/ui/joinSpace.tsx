@@ -25,15 +25,17 @@ export function useJoinSpace(notify: Notify, onArrived: () => Promise<void>): Jo
   }, [join])
   useEffect(() => window.api.onSignInLost(() => notify('The sign-in was interrupted. Start it again.', 'error')), [notify])
 
-  const arrive = useCallback(
-    async (path: string): Promise<void> => {
-      close()
+  const arrive = useCallback((): Promise<void> => {
+    close()
+    return onArrived()
+  }, [close, onArrived])
+  const settle = useCallback(
+    (path: string): Promise<void> => {
       notify(`You joined “${spaceName(path)}”`)
-      await onArrived()
+      return onArrived()
     },
-    [close, notify, onArrived]
+    [notify, onArrived]
   )
-  const settle = useCallback((): Promise<void> => onArrived(), [onArrived])
 
   const joinDialog = dialog?.kind === 'join' && <JoinSpaceDialog link={dialog.link} opening={dialog.opening} notify={notify} onArrived={arrive} onJoined={settle} onClose={close} />
   return { shared, joinDialog }

@@ -6,7 +6,7 @@ import { unavailable, workerCall } from './dispatch'
 import { isSignInAnswer } from './serverAccess'
 import { fileChannels } from './files'
 import { convertHeic, listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
-import { pickSyncFolder, syncHost } from './syncHost'
+import { openPage, pickSyncFolder, syncHost } from './syncHost'
 
 // `window.api` in the mobile app, in place of the desktop's bridge.ts (mobile/vite.config.ts swaps them). Decks,
 // cards, studying and settings go to the database worker (worker.ts); images, links, picking and sharing files are
@@ -19,11 +19,6 @@ const emit = (name: string, payload: unknown): void => {
   for (const handler of listeners.get(name) ?? []) handler(payload)
 }
 
-const openPage = (url: string): void => {
-  if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
-  window.open(url, '_blank')
-}
-
 // the database is in the origin's storage (OPFS, worker.ts), which the system may clear when space runs low unless it
 // is marked persistent; the images are in Capacitor's Directory.Data, which stays
 void navigator.storage?.persist?.().catch(() => false)
@@ -31,7 +26,7 @@ void navigator.storage?.persist?.().catch(() => false)
 const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), {
   // the worker reads and writes the media folder (fileHandlers.ts) and the sync's target (sync.ts) through the window
   host: { 'media:list': listMedia, 'media:read': readMedia, 'media:write': writeMedia, ...syncHost },
-  onEvent: (name, payload) => (name === 'sync:openPage' ? openPage(String(payload)) : emit(name, payload))
+  onEvent: emit
 })
 
 const SIGN_IN_LOST = 'sync:signInLost'
@@ -64,7 +59,6 @@ const local: Record<string, (...args: never[]) => unknown> = {
   // subdecks become folders in the notes folder, which the mobile app does not have
   'migration:progress': () => null,
   'app:copyText': (text: string) => navigator.clipboard.writeText(text),
-  // Capacitor opens web links in the system browser
   'app:openExternal': openPage,
   'media:saveImage': saveImage,
   'media:convertHeic': convertHeic,

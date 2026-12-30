@@ -48,12 +48,12 @@ function windowSide(dir: string, media: Map<string, Uint8Array>, secrets: Memory
 
 export type Phone = ReturnType<typeof makePhone>
 
-export function makePhone(dir: string, onEvent: (name: string, payload: unknown) => void = () => {}, name = 'phone') {
+export function makePhone(dir: string, openPage: (page: string) => void = () => {}, name = 'phone') {
   const store = new Store(join(dir, `${name}.db`))
   const service = new Service(store)
   const media = new Map<string, Uint8Array>()
   const secrets = new MemorySecrets()
-  const window = windowSide(dir, media, secrets)
+  const window = { ...windowSide(dir, media, secrets), 'sync:openPage': openPage }
   let id = 0
   const host = {
     call: async (channel: string, args: unknown[]) => {
@@ -61,7 +61,7 @@ export function makePhone(dir: string, onEvent: (name: string, payload: unknown)
       if (!response.ok) throw new Error(response.error)
       return response.value
     },
-    emit: onEvent
+    emit: () => {}
   } as unknown as WindowHost
   const mediaHost: MediaHost = {
     list: () => host.call('media:list', []) as Promise<Map<string, number>>,

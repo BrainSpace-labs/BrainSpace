@@ -16,6 +16,7 @@ export interface BrainSpaceNative {
   makeFolder(options: { root: string; path: string }): Promise<void>
   /** HTTP with any method (WebDAV's PROPFIND, MKCOL), not held to the WebView's CORS. */
   http(options: { url: string; method: string; headers: Record<string, string>; body?: string; followRedirects: boolean }): Promise<{ status: number; headers: Record<string, string>; body: string }>
+  openPage(options: { url: string }): Promise<void>
   /** Secrets in the Android Keystore or the iOS Keychain. */
   secretGet(options: { name: string }): Promise<{ value: string | null }>
   secretSet(options: { name: string; value: string }): Promise<void>

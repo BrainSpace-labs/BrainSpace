@@ -37,6 +37,7 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
         CAPPluginMethod(name: "folderExists", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeFolder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "http", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openPage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secretGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secretSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secretDelete", returnType: CAPPluginReturnPromise)
@@ -217,6 +218,18 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
             for (name, value) in response.allHeaderFields { headers["\(name)"] = "\(value)" }
             call.resolve(["status": response.statusCode, "headers": headers, "body": (data ?? Data()).base64EncodedString()])
         }.resume()
+    }
+
+    @objc func openPage(_ call: CAPPluginCall) {
+        guard let address = call.getString("url"), let url = URL(string: address) else {
+            call.reject("No address")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if opened { call.resolve() } else { call.reject("No app on this device can open the page") }
+            }
+        }
     }
 
     // MARK: secrets

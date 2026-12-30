@@ -1,6 +1,7 @@
 package io.github.brainspaceapp.brainspace;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -231,6 +232,18 @@ public class BrainSpaceNativePlugin extends Plugin {
         if (parts.isEmpty()) return null;
         DocumentFile parent = folder(root, parts.subList(0, parts.size() - 1), false);
         return parent == null ? null : findOrRestore(parent, parts.get(parts.size() - 1));
+    }
+
+    @PluginMethod
+    public void openPage(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(call.getString("url", "")));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("No app on this device can open the page");
+        }
     }
 
     @PluginMethod

@@ -277,6 +277,28 @@ it('joins the space of a link that opened the app, and shows its decks', async (
   expect(text()).toContain('Rings')
 })
 
+it('opens a space the user is in without saying that they joined', async () => {
+  offerSpace()
+  api.sharedSpaceOpenLink.mockResolvedValue({ serverUrl: 'https://sync.example.org', connectedTo: 'https://sync.example.org', next: 'open', name: 'Algebra', owner: 'ada', role: 'write', path: 'Algebra' })
+  await render()
+  await click('Open space', dialog(JOIN)!)
+  expect(dialog(JOIN)).toBeNull()
+  expect(text()).not.toContain('You joined')
+})
+
+it('lists a deck only for the user apart from the decks of the space', async () => {
+  api.sharedSpaces.mockResolvedValue([{ ...mount, members: [{ name: 'ada', role: 'owner', state: 'member', me: false, here: false }, { name: 'bob', role: 'write', state: 'member', me: true, here: false }] }])
+  stored = [
+    { ...deck(3), name: 'Rings', path: 'Rings', folderPath: 'Algebra' },
+    { ...deck(3), id: 2, name: 'My plan', path: 'My plan', folderPath: 'Algebra/Private' }
+  ]
+  await render()
+  const groups = [...host.querySelectorAll('section')].map((section) => section.textContent ?? '')
+  expect(groups.find((group) => group.startsWith('Algebra'))).toContain('Rings')
+  expect(groups.find((group) => group.startsWith('Algebra'))).not.toContain('My plan')
+  expect(groups.find((group) => group.startsWith('Decks'))).toContain('My plan')
+})
+
 it('takes a link that arrives while the app is open, and closes it with the back button', async () => {
   await render()
   expect(dialog(JOIN)).toBeNull()

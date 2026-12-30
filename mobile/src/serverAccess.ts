@@ -1,3 +1,4 @@
+import { appAddressQuery } from '../../src/shared/sharedSpaces'
 import type { SignInListener } from '../../src/sync/controller'
 import type { WindowHost } from './dispatch'
 import { answerOf, type ServerAnswer, type ServerRequest } from './httpAnswer'
@@ -5,10 +6,7 @@ import { answerOf, type ServerAnswer, type ServerRequest } from './httpAnswer'
 const SIGNED_IN = 'brainspace://signed-in'
 const EVENT_STREAM = '/api/v1/events'
 
-export const isSignInAnswer = (address: string): boolean => {
-  const url = URL.parse(address)
-  return url?.protocol === 'brainspace:' && url.host === 'signed-in'
-}
+export const isSignInAnswer = (address: string): boolean => appAddressQuery(address, 'signed-in') !== null
 
 export function serverFetch(host: Pick<WindowHost, 'call'>): typeof fetch {
   return (async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
@@ -35,6 +33,7 @@ export class BrowserSignIn {
   }
 
   answer(address: string): boolean {
-    return isSignInAnswer(address) && (this.waiting?.accept(new URL(address).searchParams) ?? false)
+    const answer = appAddressQuery(address, 'signed-in')
+    return answer !== null && (this.waiting?.accept(answer) ?? false)
   }
 }
