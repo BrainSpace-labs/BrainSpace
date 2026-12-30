@@ -1,6 +1,7 @@
 import { App } from '@capacitor/app'
 import type { BrainSpaceApi, VersionInfo } from '../../src/shared/api'
 import { buildApi, type Call, type On } from '../../src/renderer/src/apiChannels'
+import { joinLinkOf } from '../../src/shared/sharedSpaces'
 import { unavailable, workerCall } from './dispatch'
 import { fileChannels } from './files'
 import { convertHeic, listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
@@ -27,10 +28,24 @@ const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), 
   onEvent: emit
 })
 
+let openedLink: string | null = null
+const takeOpenedLink = (): string | null => {
+  const link = openedLink
+  openedLink = null
+  return link
+}
+void App.addListener('appUrlOpen', ({ url }) => {
+  const link = joinLinkOf(url)
+  if (!link) return
+  openedLink = link
+  emit('sharedSpaces:linkOpened', undefined)
+})
+
 const local: Record<string, (...args: never[]) => unknown> = {
   ...fileChannels(toWorker),
   'app:mediaBase': mediaBase,
   'app:info': async (): Promise<VersionInfo> => ({ version: (await App.getInfo()).version, commit: null }),
+  'sharedSpaces:takeOpenedLink': takeOpenedLink,
   // subdecks become folders in the notes folder, which the mobile app does not have
   'migration:progress': () => null,
   'app:copyText': (text: string) => navigator.clipboard.writeText(text),

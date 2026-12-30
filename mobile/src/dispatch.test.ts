@@ -64,7 +64,7 @@ describe('requests to the database worker', () => {
   it('knows which channels need the desktop app', () => {
     for (const channel of ['plugin:list', 'mcp:status', 'sharedSpaces:list', 'data:import', 'data:backup'])
       expect(unavailable(channel)).toBe(true)
-    for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile'])
+    for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile', 'sharedSpaces:takeOpenedLink'])
       expect(unavailable(channel)).toBe(false)
   })
 
@@ -78,7 +78,7 @@ describe('requests to the database worker', () => {
       () => () => () => {}
     )
     // what the mobile bridge answers itself (mobile/src/bridge.ts)
-    const local = ['sync:chooseFolder', 'app:mediaBase', 'app:info', 'migration:progress', 'app:copyText', 'app:openExternal', 'media:saveImage', 'media:convertHeic', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg']
+    const local = ['sync:chooseFolder', 'app:mediaBase', 'app:info', 'migration:progress', 'app:copyText', 'app:openExternal', 'media:saveImage', 'media:convertHeic', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg', 'sharedSpaces:takeOpenedLink']
     const worker = [...Object.keys(serviceHandlers({} as Service, NO_HOOKS)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0])), ...Object.keys(syncChannels({} as SyncCore, {} as Service))]
     const missing = channels.filter((c) => !unavailable(c) && !local.includes(c) && !c.startsWith('window:') && !worker.includes(c))
     expect(missing).toEqual([])

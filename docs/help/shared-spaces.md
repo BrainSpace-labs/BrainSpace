@@ -112,9 +112,9 @@ To add someone without a link, enter their user name under **Members**, click **
 
 ## Joining a space
 
-On a Mac or on Linux, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. If you are
-connected to this server already, you do not sign in again. If you use the AppImage, start it once before, and again after
-you moved it, so that your browser finds it. Everywhere else, or if nothing opens:
+Open the link in your browser on your computer and click **Open in BrainSpace**. Then go on with step 4. If you are
+connected to this server already, you do not sign in again. On Windows and with the AppImage on Linux, start BrainSpace
+once before, and again after you moved it, so that your browser finds it. If nothing opens:
 
 1. Copy the link, or the whole invitation.
 2. Open **All spaces** and click **Join a shared space…**. It is also under **New** in the sidebar.
@@ -174,6 +174,7 @@ In the space, the pictures next to its name show the members. A green dot means 
 see everyone. The sidebar and **All spaces** mark shared spaces with an icon of two people.
 
 The mobile app shows the decks of shared spaces, but not their notes and files yet.
+It cannot join a space: on Android, **Open in BrainSpace** opens the app, which lets you copy the link for your computer.
 
 ## Writing a note together
 

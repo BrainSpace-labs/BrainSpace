@@ -49,7 +49,9 @@ const api = {
   importDeckFile: vi.fn<() => Promise<DeckFileResult>>(),
   undoChange: vi.fn<(token: number) => Promise<unknown>>(),
   minimizeWindow: vi.fn<() => Promise<void>>(),
-  study: vi.fn<() => Promise<unknown>>()
+  study: vi.fn<() => Promise<unknown>>(),
+  sharedSpaceTakeOpenedLink: vi.fn<() => Promise<string | null>>(),
+  copyText: vi.fn<(text: string) => Promise<void>>()
 }
 
 const settle = (step: () => void): Promise<void> => act(() => Promise.resolve(step()))
@@ -96,6 +98,8 @@ beforeEach(() => {
     return Promise.resolve({ relocated: 0 })
   })
   api.minimizeWindow.mockResolvedValue()
+  api.sharedSpaceTakeOpenedLink.mockResolvedValue(null)
+  api.copyText.mockResolvedValue()
   api.study.mockResolvedValue({ item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: false })
   window.api = new Proxy(api, {
     get: (target, name: string) => target[name as keyof typeof api] ?? (name.startsWith('on') ? subscribe(name) : () => Promise.resolve(null))
@@ -231,4 +235,24 @@ it('keeps the decks when a later refresh fails', async () => {
   expect(host.querySelector('[role="alert"]')).toBeNull()
   expect(text()).toContain('Biology')
   expect(text()).toContain('Could not refresh the decks: disk error')
+})
+
+it('says where to join when a link of a shared space opens the app, and copies the link', async () => {
+  const link = 'https://sync.example.org/join/1#secret'
+  api.sharedSpaceTakeOpenedLink.mockResolvedValueOnce(link)
+  await render()
+  await click('Copy link', dialog('Join on your computer')!)
+  expect(api.copyText).toHaveBeenCalledWith(link)
+  expect(dialog('Join on your computer')).toBeNull()
+})
+
+it('takes a link that arrives while the app is open, and closes it with the back button', async () => {
+  await render()
+  expect(dialog('Join on your computer')).toBeNull()
+  api.sharedSpaceTakeOpenedLink.mockResolvedValueOnce('https://sync.example.org/join/1#secret')
+  await emit('onSharedSpaceLinkOpened')
+  expect(dialog('Join on your computer')).not.toBeNull()
+  await back()
+  expect(dialog('Join on your computer')).toBeNull()
+  expect(api.minimizeWindow).not.toHaveBeenCalled()
 })
