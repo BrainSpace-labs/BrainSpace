@@ -12,6 +12,7 @@ studying on the go, with a window of its own and three tabs:
 Settings › Sync keeps it the same as the desktop app, through a folder on the phone (one that Syncthing or a cloud app
 keeps in sync, chosen in the system's folder picker) or a WebDAV server. The sync's keys and the WebDAV password are
 kept in the Android Keystore or the iOS Keychain. The phone cannot sign in to a BrainSpace sync server yet.
+On Android a link to a shared space opens the app, which says to join on the computer and copies the link.
 
 Everything else is for the desktop: editing and browsing cards, deck options, card types other than basic and
 reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,

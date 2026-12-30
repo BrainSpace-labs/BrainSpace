@@ -55,9 +55,10 @@ const DESKTOP_ONLY = [
 ]
 /** Deck files and Anki packages, which the mobile app has too. */
 const MOBILE_DATA = ['data:deckFileInfo', 'data:exportDeckFile', 'data:openDeckFile', 'data:importDeckFile', 'data:importApkg']
+const MOBILE_LINKS = ['sharedSpaces:takeOpenedLink']
 
 export const unavailable = (channel: string): boolean =>
-  !MOBILE_DATA.includes(channel) && DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
+  !MOBILE_DATA.includes(channel) && !MOBILE_LINKS.includes(channel) && DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
 
 /** Requests by id, waiting for their answers. */
 function requests(send: (request: WorkerRequest, transfer: Transferable[]) => void) {

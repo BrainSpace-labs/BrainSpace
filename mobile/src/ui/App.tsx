@@ -8,6 +8,7 @@ import { AddCardSheet } from './AddCard'
 import { useImport } from './importDeck'
 import { Learn } from './Learn'
 import { LoadFailure } from './LoadFailure'
+import { useOpenedLink } from './openedLink'
 import { Settings } from './Settings'
 import { Stats } from './Stats'
 import { Study, type StudyTarget } from './Study'
@@ -71,6 +72,7 @@ export function App() {
   }, [reload])
 
   const { importDeck, opening, dialog, handleBack } = useImport(decks ?? [], notify, reload)
+  const { linkDialog, closeLink } = useOpenedLink(notify)
 
   const closeStudy = useCallback(() => {
     setStudying(null)
@@ -81,14 +83,14 @@ export function App() {
   useEffect(
     () =>
       window.api.onBack(() => {
-        if (handleBack()) return
+        if (closeLink() || handleBack()) return
         if (adding) setAdding(false)
         else if (studying) closeStudy()
         else if (closeTop.current) closeTop.current()
         else if (tab !== 'learn') setTab('learn')
         else void window.api.minimizeWindow()
       }),
-    [adding, studying, tab, closeStudy, handleBack]
+    [adding, studying, tab, closeStudy, handleBack, closeLink]
   )
 
   if (failure !== null) {
@@ -135,6 +137,7 @@ export function App() {
 
       {decks && <AddCardSheet open={adding} decks={decks} onClose={() => setAdding(false)} onAdded={reload} notify={notify} />}
       {dialog}
+      {linkDialog}
 
       <div className={`${styles.toastRegion} ${studying ? styles.toastAboveRatings : ''}`} role="status" aria-live="polite">
         {toast && (

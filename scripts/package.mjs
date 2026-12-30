@@ -101,6 +101,7 @@ Icon=brainspace
 Terminal=false
 StartupWMClass=BrainSpace
 Categories=Education;
+MimeType=x-scheme-handler/brainspace;
 `
 
 function deb(app) {

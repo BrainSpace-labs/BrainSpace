@@ -43,6 +43,8 @@ import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { joinLinkOf } from '../shared/sharedSpaces'
 import { EmbeddingCache } from './embeddings'
+import { appSocketPath, handLinkToRunningApp, openLinksFromBrowser, startedWithJoinAddress } from './browserLinks'
+import { takeAddressesFromLaterStarts } from './runningApp'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
@@ -76,6 +78,13 @@ function appDataDirectory(): string {
  */
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
+
+const appSocket = appSocketPath(dataDir)
+const joinAddressAtStart = startedWithJoinAddress()
+if (joinAddressAtStart && (await handLinkToRunningApp(appSocket, joinAddressAtStart))) {
+  process.exit(0)
+  await new Promise(() => {})
+}
 
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
@@ -216,14 +225,16 @@ const sync = new SyncController({
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
 let openedFile: string | null = null
-let openedLink: string | null = null
+let openedLink: string | null = joinAddressAtStart && joinLinkOf(joinAddressAtStart)
+const openJoinAddress = (address: string): boolean => {
+  const link = joinLinkOf(address)
+  if (!link) return false
+  openedLink = link
+  emit('sharedSpaces:linkOpened')
+  return true
+}
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
-  const link = joinLinkOf(e.data.url)
-  if (link) {
-    openedLink = link
-    emit('sharedSpaces:linkOpened')
-    return
-  }
+  if (openJoinAddress(e.data.url)) return
   const url = new URL(e.data.url)
   if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
@@ -418,6 +429,17 @@ if (!smokeTest) {
 }
 Utils.onNotificationClick(() => win?.activate())
 
+const laterStarts =
+  process.platform !== 'darwin' && !smokeTest
+    ? await takeAddressesFromLaterStarts(appSocket, (address) => {
+        if (openJoinAddress(address)) win?.activate()
+      }).catch((error: unknown) => {
+        console.error('links from the browser cannot reach this window', error)
+        return null
+      })
+    : null
+if (!smokeTest) openLinksFromBrowser(!dev).catch((error: unknown) => console.error('registering for links from the browser failed', error))
+
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) void library.detectCloud().finally(() => sync.start())
 
@@ -426,6 +448,7 @@ const shutDown = async (): Promise<void> => {
   plugins.stop()
   graphMethods.stop()
   stopWatchingOutside()
+  laterStarts?.close()
   await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
 }
 Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {
