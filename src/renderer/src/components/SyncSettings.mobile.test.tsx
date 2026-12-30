@@ -17,7 +17,7 @@ beforeEach(async () => {
   ;(window as unknown as { api: unknown }).api = {
     plugins: vi.fn(() => Promise.resolve([])),
     onPluginsChanged: vi.fn(() => () => {}),
-    syncStatus: vi.fn(() => Promise.resolve({ cloud: NONE, server: NONE })),
+    syncStatus: vi.fn(() => Promise.resolve({ cloud: NONE, server: NONE, library: { files: false, left: [] } })),
     onSyncStatus: vi.fn(() => () => {})
   }
   host = document.createElement('div')
@@ -33,10 +33,15 @@ afterEach(() => {
   host.remove()
 })
 
-it('offers a folder and WebDAV on the phone, but no sync server or plug-in storage', () => {
+it('offers a folder, WebDAV and a sync server on the phone, but no plug-in storage', () => {
   expect(host.textContent).toContain('A folder')
   expect(host.textContent).toContain('or a WebDAV server such as Nextcloud. BrainSpace works')
-  expect(host.textContent?.toLowerCase()).not.toContain('sync server')
+  expect(host.textContent).toContain('Sync server')
   expect(host.textContent).not.toContain('plug-in')
-  expect(host.querySelector('input[placeholder="https://sync.example.org"]')).toBeNull()
+  expect(host.querySelector('input[placeholder="https://sync.example.org"]')).not.toBeNull()
+})
+
+it('says that notes and files stay away from the phone, and offers no switch for them', () => {
+  expect(host.textContent).toContain('Not on this device yet: notes, PDFs and other files')
+  expect(host.textContent).not.toContain('Sync notes and files')
 })

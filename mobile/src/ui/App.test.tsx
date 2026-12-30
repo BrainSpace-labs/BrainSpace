@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DeckFilePreview, DeckFileResult, DeckInfo, ImportProgress, ImportResult } from '../../../src/shared/api'
 import { App } from './App'
 
+vi.mock('../../../src/renderer/src/platform', async (original) => ({ ...(await original<typeof import('../../../src/renderer/src/platform')>()), isMobile: true }))
 vi.mock('../../../src/renderer/src/components/SyncSettings', () => ({ SyncSettings: () => <p>Sync options</p> }))
 vi.mock('../../../src/renderer/src/components/CardContent', () => ({ CardContent: ({ content }: { content: string }) => <p>{content}</p> }))
 
@@ -51,7 +52,13 @@ const api = {
   minimizeWindow: vi.fn<() => Promise<void>>(),
   study: vi.fn<() => Promise<unknown>>(),
   sharedSpaceTakeOpenedLink: vi.fn<() => Promise<string | null>>(),
-  copyText: vi.fn<(text: string) => Promise<void>>()
+  sharedSpaceOpenLink: vi.fn<(url: string) => Promise<unknown>>(),
+  sharedSpaceJoin: vi.fn<(url: string) => Promise<unknown>>(),
+  settings: vi.fn<() => Promise<Record<string, unknown>>>(),
+  sharedSpaces: vi.fn<() => Promise<unknown[]>>(),
+  sharedSpacesLost: vi.fn<() => Promise<unknown[]>>(),
+  syncSetFiles: vi.fn<(on: boolean) => Promise<unknown>>(),
+  syncStatus: vi.fn<() => Promise<unknown>>()
 }
 
 const settle = (step: () => void): Promise<void> => act(() => Promise.resolve(step()))
@@ -99,7 +106,10 @@ beforeEach(() => {
   })
   api.minimizeWindow.mockResolvedValue()
   api.sharedSpaceTakeOpenedLink.mockResolvedValue(null)
-  api.copyText.mockResolvedValue()
+  api.settings.mockResolvedValue({})
+  api.sharedSpaces.mockResolvedValue([])
+  api.sharedSpacesLost.mockResolvedValue([])
+  api.syncStatus.mockResolvedValue({ cloud: { target: null }, server: { target: null }, library: { files: false, left: [] } })
   api.study.mockResolvedValue({ item: null, counts: { new: 0, learning: 0, review: 0 }, nextLearningAt: null, showQuestionWithAnswer: false })
   window.api = new Proxy(api, {
     get: (target, name: string) => target[name as keyof typeof api] ?? (name.startsWith('on') ? subscribe(name) : () => Promise.resolve(null))
@@ -237,22 +247,64 @@ it('keeps the decks when a later refresh fails', async () => {
   expect(text()).toContain('Could not refresh the decks: disk error')
 })
 
-it('says where to join when a link of a shared space opens the app, and copies the link', async () => {
-  const link = 'https://sync.example.org/join/1#secret'
-  api.sharedSpaceTakeOpenedLink.mockResolvedValueOnce(link)
+const LINK = 'https://sync.example.org/join/1#secret'
+const JOIN = 'Join a shared space'
+const mount = { doc: 'd1', path: 'Algebra', role: 'write', owner: 'ada' }
+
+function offerSpace(): void {
+  api.sharedSpaceTakeOpenedLink.mockResolvedValueOnce(LINK)
+  api.sharedSpaceOpenLink.mockResolvedValue({ serverUrl: 'https://sync.example.org', connectedTo: 'https://sync.example.org', next: 'join', name: 'Algebra', owner: 'ada', role: 'write', path: null })
+  api.sharedSpaceJoin.mockImplementation(() => {
+    stored = [{ ...deck(3), name: 'Rings', path: 'Rings', folderPath: 'Algebra' }]
+    return Promise.resolve(mount)
+  })
+}
+
+it('joins the space of a link that opened the app, and shows its decks', async () => {
+  offerSpace()
   await render()
-  await click('Copy link', dialog('Join on your computer')!)
-  expect(api.copyText).toHaveBeenCalledWith(link)
-  expect(dialog('Join on your computer')).toBeNull()
+  await click('Settings')
+  expect(api.sharedSpaceOpenLink).toHaveBeenCalledWith(LINK)
+  expect(dialog(JOIN)?.textContent).toContain('Algebra')
+  expect(dialog(JOIN)?.textContent).toContain('You get its decks here')
+  expect(dialog(JOIN)?.textContent).not.toContain('Location')
+  await click('Join space', dialog(JOIN)!)
+  expect(api.sharedSpaceJoin).toHaveBeenCalledWith(LINK)
+  expect(api.syncSetFiles).not.toHaveBeenCalled()
+  expect(dialog(JOIN)).toBeNull()
+  expect(currentTab()).toBe('Learn')
+  expect(text()).toContain('You joined “Algebra”')
+  expect(text()).toContain('Rings')
 })
 
 it('takes a link that arrives while the app is open, and closes it with the back button', async () => {
   await render()
-  expect(dialog('Join on your computer')).toBeNull()
-  api.sharedSpaceTakeOpenedLink.mockResolvedValueOnce('https://sync.example.org/join/1#secret')
+  expect(dialog(JOIN)).toBeNull()
+  offerSpace()
   await emit('onSharedSpaceLinkOpened')
-  expect(dialog('Join on your computer')).not.toBeNull()
+  expect(dialog(JOIN)).not.toBeNull()
   await back()
-  expect(dialog('Join on your computer')).toBeNull()
+  expect(dialog(JOIN)).toBeNull()
   expect(api.minimizeWindow).not.toHaveBeenCalled()
+})
+
+it('closes the dialog with one press of back while its close button has the focus', async () => {
+  offerSpace()
+  await render()
+  await settle(() => dialog(JOIN)!.querySelector<HTMLElement>('button[aria-label="Close"]')!.focus())
+  await back()
+  expect(dialog(JOIN)).toBeNull()
+})
+
+it('starts joining from the settings', async () => {
+  await render()
+  await click('Settings')
+  await click(JOIN)
+  expect(dialog(JOIN)?.querySelector('input')).not.toBeNull()
+})
+
+it('says when Android ended the app during a sign-in', async () => {
+  await render()
+  await emit('onSignInLost')
+  expect(text()).toContain('The sign-in was interrupted. Start it again.')
 })

@@ -16,6 +16,12 @@ private struct NativeError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// What the sync needs from iOS (mobile/src/native.ts): a folder chosen in the Files app, kept as a security-scoped
 /// bookmark; HTTP with WebDAV's methods and binary bodies; secrets in the Keychain.
 @objc(BrainSpaceNativePlugin)
@@ -37,6 +43,7 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
     ]
 
     private var picking: CAPPluginCall?
+    private let sessionWithoutRedirects = URLSession(configuration: .ephemeral, delegate: RedirectRefuser(), delegateQueue: nil)
     private let work = DispatchQueue(label: "app.brainspace.native", attributes: .concurrent)
 
     // MARK: the folder
@@ -196,7 +203,8 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
             request.setValue("\(value)", forHTTPHeaderField: name)
         }
         if let body = call.getString("body") { request.httpBody = Data(base64Encoded: body) }
-        URLSession.shared.dataTask(with: request) { data, response, error in
+        let session = call.getBool("followRedirects") ?? true ? URLSession.shared : sessionWithoutRedirects
+        session.dataTask(with: request) { data, response, error in
             if let error = error {
                 call.reject(error.localizedDescription)
                 return

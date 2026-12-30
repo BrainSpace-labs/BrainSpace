@@ -4,20 +4,21 @@ import { webdavFiles } from '../../src/sync/webdav'
 import { EXISTS, type FilesOp } from './dispatch'
 import { insideRoot } from './folderPath'
 import { fromBase64, toBase64 } from '../../src/shared/base64'
+import { answerOf, type ServerAnswer, type ServerRequest } from './httpAnswer'
 import { native } from './native'
 
 // The sync's side in the mobile app's window: the database worker runs the sync (sync.ts) and asks the window for
 // the files of its target, the folder and the secrets, which only the window reaches through the native plug-in.
 
-/** Statuses that carry no body; `Response` refuses one for them. */
-const NO_BODY = new Set([101, 103, 204, 205, 304])
+const isRedirect = (status: number): boolean => status >= 300 && status < 400 && status !== 304
 
 /** `fetch` through the native plug-in: a WebDAV server needs to send no CORS headers, and bodies stay bytes. */
 export const nativeFetch = (async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   const body = init.body instanceof Uint8Array ? toBase64(init.body) : typeof init.body === 'string' ? toBase64(new TextEncoder().encode(init.body)) : undefined
-  const answer = await native.http({ url, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers).entries()), body })
-  return new Response(NO_BODY.has(answer.status) ? null : (fromBase64(answer.body) as BlobPart), { status: answer.status, headers: answer.headers })
+  const answer = await native.http({ url, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers).entries()), body, followRedirects: init.redirect !== 'error' })
+  if (init.redirect === 'error' && isRedirect(answer.status)) throw new TypeError('The server sent the request elsewhere')
+  return answerOf({ ...answer, body: fromBase64(answer.body) })
 }) as typeof fetch
 
 /** The files of a sync folder the picker gave. */
@@ -52,6 +53,10 @@ const filesOf = (target: OwnTarget): Files => {
 
 /** What the worker asks the window for (dispatch.ts's host channels). */
 export const syncHost = {
+  'sync:request': async (url: string, request: ServerRequest): Promise<ServerAnswer> => {
+    const response = await nativeFetch(url, request as RequestInit)
+    return { status: response.status, headers: Object.fromEntries(response.headers.entries()), body: new Uint8Array(await response.arrayBuffer()) }
+  },
   'sync:files': (target: OwnTarget, op: FilesOp, args: unknown[]) => (filesOf(target)[op] as (...a: unknown[]) => Promise<unknown>)(...args),
   'sync:folderExists': async (path: string) => (await native.folderExists(insideRoot(path, ''))).exists,
   'sync:folderNames': async (path: string) => (await native.list(insideRoot(path, ''))).names,

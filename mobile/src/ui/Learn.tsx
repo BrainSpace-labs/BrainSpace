@@ -1,7 +1,10 @@
 import { CloudDownload, FileDown, Plus } from 'lucide-react'
 import type { Counts, DeckInfo } from '../../../src/shared/api'
+import { sharedSpaceOf, type SharedSpaceSummary } from '../../../src/shared/sharedSpaces'
 import { Button } from '../../../src/renderer/src/components/shadcn/button'
 import { Spinner } from '../../../src/renderer/src/components/shadcn/spinner'
+import { sharedLabel, spaceName, topDeck } from '../../../src/renderer/src/sharedSpaces'
+import { plural } from '../../../src/renderer/src/util'
 import { Group, Page, Row } from './parts'
 import type { StudyTarget } from './Study'
 import styles from './css/Learn.module.css'
@@ -35,9 +38,34 @@ export function CountsLine({ counts, named = false }: { counts: Counts; named?: 
   )
 }
 
+interface DeckGroup {
+  key: string
+  heading: string
+  note?: string
+  path: string
+  decks: DeckInfo[]
+}
+
+function groupsOf(decks: DeckInfo[], spaces: readonly SharedSpaceSummary[]): DeckGroup[] {
+  const own: DeckGroup = { key: '', heading: 'Decks', path: '', decks: [] }
+  const shared = spaces.map((space): DeckGroup => ({ key: space.doc, heading: spaceName(space.path), note: sharedLabel(space), path: space.path, decks: [] }))
+  for (const deck of decks) {
+    const space = sharedSpaceOf(spaces, topDeck(decks, deck.id)?.folderPath ?? '')
+    const group = shared.find(({ key }) => key === space?.doc) ?? own
+    group.decks.push(deck)
+  }
+  return [...shared, own].filter((group) => group.decks.length > 0)
+}
+
+function deckDetail(deck: DeckInfo, group: DeckGroup): string {
+  const folder = deck.folderPath && deck.folderPath !== group.path ? deck.folderPath.slice(group.path ? group.path.length + 1 : 0) : ''
+  return [folder, plural(deck.total, 'card')].filter(Boolean).join(' · ')
+}
+
 /** The Learn tab: what is due today with one button to study it, then every deck to study on its own. */
 export function Learn({
   decks,
+  spaces,
   onStudy,
   onAdd,
   onImport,
@@ -45,6 +73,7 @@ export function Learn({
   onSync
 }: {
   decks: DeckInfo[] | null
+  spaces: readonly SharedSpaceSummary[]
   onStudy: (target: StudyTarget) => void
   onAdd: () => void
   onImport: () => void
@@ -101,19 +130,21 @@ export function Learn({
               </>
             )}
           </section>
-          <Group heading="Decks">
-            {decks.map((d) => (
-              <Row
-                key={d.id}
-                indent={d.depth}
-                icon={d.icon ?? d.name.slice(0, 1).toUpperCase()}
-                label={d.name}
-                detail={`${d.total} ${d.total === 1 ? 'card' : 'cards'}`}
-                end={due(d.counts) > 0 ? <CountsLine counts={d.counts} /> : undefined}
-                onClick={() => onStudy({ ids: d.id, title: d.name })}
-              />
-            ))}
-          </Group>
+          {groupsOf(decks, spaces).map((group) => (
+            <Group key={group.key} heading={group.heading} note={group.note}>
+              {group.decks.map((d) => (
+                <Row
+                  key={d.id}
+                  indent={d.depth}
+                  icon={d.icon ?? d.name.slice(0, 1).toUpperCase()}
+                  label={d.name}
+                  detail={deckDetail(d, group)}
+                  end={due(d.counts) > 0 ? <CountsLine counts={d.counts} /> : undefined}
+                  onClick={() => onStudy({ ids: d.id, title: d.name })}
+                />
+              ))}
+            </Group>
+          ))}
         </>
       )}
     </Page>

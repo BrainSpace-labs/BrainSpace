@@ -3,6 +3,7 @@ import type { BrainSpaceApi, VersionInfo } from '../../src/shared/api'
 import { buildApi, type Call, type On } from '../../src/renderer/src/apiChannels'
 import { joinLinkOf } from '../../src/shared/sharedSpaces'
 import { unavailable, workerCall } from './dispatch'
+import { isSignInAnswer } from './serverAccess'
 import { fileChannels } from './files'
 import { convertHeic, listMedia, mediaBase, readMedia, saveImage, writeMedia } from './media'
 import { pickSyncFolder, syncHost } from './syncHost'
@@ -18,6 +19,11 @@ const emit = (name: string, payload: unknown): void => {
   for (const handler of listeners.get(name) ?? []) handler(payload)
 }
 
+const openPage = (url: string): void => {
+  if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
+  window.open(url, '_blank')
+}
+
 // the database is in the origin's storage (OPFS, worker.ts), which the system may clear when space runs low unless it
 // is marked persistent; the images are in Capacitor's Directory.Data, which stays
 void navigator.storage?.persist?.().catch(() => false)
@@ -25,16 +31,24 @@ void navigator.storage?.persist?.().catch(() => false)
 const toWorker = workerCall(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), {
   // the worker reads and writes the media folder (fileHandlers.ts) and the sync's target (sync.ts) through the window
   host: { 'media:list': listMedia, 'media:read': readMedia, 'media:write': writeMedia, ...syncHost },
-  onEvent: emit
+  onEvent: (name, payload) => (name === 'sync:openPage' ? openPage(String(payload)) : emit(name, payload))
 })
 
+const SIGN_IN_LOST = 'sync:signInLost'
 let openedLink: string | null = null
 const takeOpenedLink = (): string | null => {
   const link = openedLink
   openedLink = null
   return link
 }
+let isSignInLost = false
+const answerSignIn = async (address: string): Promise<void> => {
+  if (await toWorker('sync:signInAnswer', [address])) return
+  isSignInLost = !listeners.get(SIGN_IN_LOST)?.size
+  emit(SIGN_IN_LOST, undefined)
+}
 void App.addListener('appUrlOpen', ({ url }) => {
+  if (isSignInAnswer(url)) return void answerSignIn(url)
   const link = joinLinkOf(url)
   if (!link) return
   openedLink = link
@@ -46,14 +60,12 @@ const local: Record<string, (...args: never[]) => unknown> = {
   'app:mediaBase': mediaBase,
   'app:info': async (): Promise<VersionInfo> => ({ version: (await App.getInfo()).version, commit: null }),
   'sharedSpaces:takeOpenedLink': takeOpenedLink,
+  'sharedSpaces:clipboardLink': () => null,
   // subdecks become folders in the notes folder, which the mobile app does not have
   'migration:progress': () => null,
   'app:copyText': (text: string) => navigator.clipboard.writeText(text),
   // Capacitor opens web links in the system browser
-  'app:openExternal': (url: string) => {
-    if (!/^(https?:|mailto:)/i.test(url)) throw new Error('Only web and mail links can be opened')
-    window.open(url, '_blank')
-  },
+  'app:openExternal': openPage,
   'media:saveImage': saveImage,
   'media:convertHeic': convertHeic,
   'sync:chooseFolder': async () => {
@@ -84,6 +96,10 @@ const on: On =
     const listener = handler as (payload: unknown) => void
     set.add(listener)
     listeners.set(name, set)
+    if (name === SIGN_IN_LOST && isSignInLost) {
+      isSignInLost = false
+      queueMicrotask(() => listener(undefined))
+    }
     return () => void set.delete(listener)
   }
 

@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { EVERYTHING } from '../../../src/shared/dataChange'
 import type { DeckInfo } from '../../../src/shared/api'
 import { progressOf } from '../../../src/shared/sync'
+import { reloadSettings } from '../../../src/renderer/src/settings'
+import { SharedSpacesContext } from '../../../src/renderer/src/sharedSpaces'
 import { errorMessage, type Notify } from '../../../src/renderer/src/util'
 import { AddCardSheet } from './AddCard'
 import { useImport } from './importDeck'
+import { useJoinSpace } from './joinSpace'
 import { Learn } from './Learn'
 import { LoadFailure } from './LoadFailure'
-import { useOpenedLink } from './openedLink'
 import { Settings } from './Settings'
 import { Stats } from './Stats'
 import { Study, type StudyTarget } from './Study'
@@ -27,6 +29,9 @@ interface Toast {
   kind: 'ok' | 'error'
   undo?: () => Promise<void>
 }
+
+const isDialogOpen = (): boolean => document.querySelector('[role="dialog"].modal') !== null
+const pressEscape = (): void => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 
 /** The phone app: studying first. Three tabs, a study session over them, and a sheet to add a card. */
 export function App() {
@@ -72,7 +77,12 @@ export function App() {
   }, [reload])
 
   const { importDeck, opening, dialog, handleBack } = useImport(decks ?? [], notify, reload)
-  const { linkDialog, closeLink } = useOpenedLink(notify)
+  const showJoined = useCallback(async () => {
+    setTab('learn')
+    await reloadSettings()
+    await reload()
+  }, [reload])
+  const { shared, joinDialog } = useJoinSpace(notify, showJoined)
 
   const closeStudy = useCallback(() => {
     setStudying(null)
@@ -83,14 +93,15 @@ export function App() {
   useEffect(
     () =>
       window.api.onBack(() => {
-        if (closeLink() || handleBack()) return
-        if (adding) setAdding(false)
+        if (handleBack()) return
+        if (isDialogOpen()) pressEscape()
+        else if (adding) setAdding(false)
         else if (studying) closeStudy()
         else if (closeTop.current) closeTop.current()
         else if (tab !== 'learn') setTab('learn')
         else void window.api.minimizeWindow()
       }),
-    [adding, studying, tab, closeStudy, handleBack, closeLink]
+    [adding, studying, tab, closeStudy, handleBack]
   )
 
   if (failure !== null) {
@@ -102,65 +113,68 @@ export function App() {
   }
 
   return (
-    <div className={styles.app}>
-      <main className={styles.content}>
-        {tab === 'learn' && (
-          <Learn
-            decks={decks}
-            onStudy={setStudying}
-            onAdd={() => setAdding(true)}
-            onImport={importDeck}
-            opening={opening}
-            onSync={() => setTab('settings')}
-          />
-        )}
-        {tab === 'stats' && <Stats decks={decks} notify={notify} />}
-        {tab === 'settings' && <Settings onImport={importDeck} opening={opening} notify={notify} closeTop={closeTop} />}
-      </main>
+    <SharedSpacesContext.Provider value={shared}>
+      <div className={styles.app}>
+        <main className={styles.content}>
+          {tab === 'learn' && (
+            <Learn
+              decks={decks}
+              spaces={shared.spaces}
+              onStudy={setStudying}
+              onAdd={() => setAdding(true)}
+              onImport={importDeck}
+              opening={opening}
+              onSync={() => setTab('settings')}
+            />
+          )}
+          {tab === 'stats' && <Stats decks={decks} notify={notify} />}
+          {tab === 'settings' && <Settings onImport={importDeck} opening={opening} notify={notify} closeTop={closeTop} onJoin={() => shared.join()} />}
+        </main>
 
-      <nav className={styles.tabBar} aria-label="Sections">
-        {TABS.map((t) => (
-          <button
-            key={t.tab}
-            type="button"
-            className={`${styles.tab} ${t.tab === tab ? styles.tabActive : ''}`}
-            aria-current={t.tab === tab ? 'page' : undefined}
-            onClick={() => setTab(t.tab)}
-          >
-            {t.icon}
-            <span className={styles.tabLabel}>{t.label}</span>
-          </button>
-        ))}
-      </nav>
+        <nav className={styles.tabBar} aria-label="Sections">
+          {TABS.map((t) => (
+            <button
+              key={t.tab}
+              type="button"
+              className={`${styles.tab} ${t.tab === tab ? styles.tabActive : ''}`}
+              aria-current={t.tab === tab ? 'page' : undefined}
+              onClick={() => setTab(t.tab)}
+            >
+              {t.icon}
+              <span className={styles.tabLabel}>{t.label}</span>
+            </button>
+          ))}
+        </nav>
 
-      {studying && <Study target={studying} onClose={closeStudy} notify={notify} />}
+        {studying && <Study target={studying} onClose={closeStudy} notify={notify} />}
 
-      {decks && <AddCardSheet open={adding} decks={decks} onClose={() => setAdding(false)} onAdded={reload} notify={notify} />}
-      {dialog}
-      {linkDialog}
+        {decks && <AddCardSheet open={adding} decks={decks} onClose={() => setAdding(false)} onAdded={reload} notify={notify} />}
+        {dialog}
+        {joinDialog}
 
-      <div className={`${styles.toastRegion} ${studying ? styles.toastAboveRatings : ''}`} role="status" aria-live="polite">
-        {toast && (
-          <div className={`${styles.toast} ${toast.kind === 'error' ? styles.toastError : ''}`}>
-            <span>{toast.message}</span>
-            {toast.undo && (
-              <button
-                type="button"
-                className={styles.toastUndo}
-                onClick={() => {
-                  const undo = toast.undo!
-                  setToast(null)
-                  undo()
-                    .then(reload)
-                    .catch((e: unknown) => notify(errorMessage(e), 'error'))
-                }}
-              >
-                Undo
-              </button>
-            )}
-          </div>
-        )}
+        <div className={`${styles.toastRegion} ${studying ? styles.toastAboveRatings : ''}`} role="status" aria-live="polite">
+          {toast && (
+            <div className={`${styles.toast} ${toast.kind === 'error' ? styles.toastError : ''}`}>
+              <span>{toast.message}</span>
+              {toast.undo && (
+                <button
+                  type="button"
+                  className={styles.toastUndo}
+                  onClick={() => {
+                    const undo = toast.undo!
+                    setToast(null)
+                    undo()
+                      .then(reload)
+                      .catch((e: unknown) => notify(errorMessage(e), 'error'))
+                  }}
+                >
+                  Undo
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </SharedSpacesContext.Provider>
   )
 }

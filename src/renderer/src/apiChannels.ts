@@ -159,6 +159,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     onLiveNote: on('sharedSpaces:liveChanged'),
     onSharedSpaces: on('sharedSpaces:changed'),
     onSyncStatus: on('sync:status'),
+    onSignInLost: on<void>('sync:signInLost'),
     onSyncPresence: on('sync:presence'),
     setCardVariants: call('cards:setVariants'),
     addCardVariants: call('cards:addVariants'),

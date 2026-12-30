@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { suggestPassphrase } from '../../../shared/passphrase'
 import { MIN_SYNC_PASSWORD, type SyncInspect, type SyncServerInfo, type SyncStatus } from '../../../shared/sync'
 import styles from '../css/ServerAccess.module.css'
+import { isMobile } from '../platform'
 import { errorMessage, type Notify } from '../util'
 import { PasswordInput } from './PasswordInput'
 import { Button } from './shadcn/button'
@@ -68,9 +69,11 @@ function SignIn({ label, onSignIn }: { label: string; onSignIn: (how: SignInPlac
         <Button type="button" autoFocus onClick={() => start('browser')}>
           {label}
         </Button>
-        <Button type="button" variant="link" size="sm" onClick={() => start('window')}>
-          or in a window of BrainSpace
-        </Button>
+        {!isMobile && (
+          <Button type="button" variant="link" size="sm" onClick={() => start('window')}>
+            or in a window of BrainSpace
+          </Button>
+        )}
       </div>
       <Failure>{error}</Failure>
     </>
@@ -242,7 +245,7 @@ export function ConnectServer({ url, signedIn, isAgreed, onAgree, notify, onHold
   return (
     <div className={styles.step}>
       {place}
-      <p className={styles.hint}>All your decks and notes will sync with it too, encrypted.</p>
+      <p className={styles.hint}>All your {isMobile ? 'decks' : 'decks and notes'} will sync with it too, encrypted.</p>
       <SignIn label="Sign in…" onSignIn={async (how) => setFound(await window.api.syncSignIn(url, how))} />
       <p className={styles.hint}>{accountHint(info)}</p>
     </div>

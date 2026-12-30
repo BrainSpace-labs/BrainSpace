@@ -3,12 +3,14 @@ import type { Service } from '../../src/main/service'
 import type { Handlers } from '../../src/main/serviceHandlers'
 import { SHARED_SPACES_SETTING } from '../../src/shared/sharedSpaces'
 import type { SyncCardVersion, SyncConnect, SyncPlace, SyncRole, SyncTarget } from '../../src/shared/sync'
-import { SYNC_SETTING, SyncCore, type SyncPlatform } from '../../src/sync/controller'
+import { SYNC_SETTING, SyncCore, type SyncLibrary, type SyncPlatform } from '../../src/sync/controller'
 import { FileExists, type Files } from '../../src/sync/files'
 import type { SyncMedia } from '../../src/sync/transport'
 import { EXISTS, type FilesOp, type WindowHost } from './dispatch'
 import type { MediaHost } from './fileHandlers'
 import { childFolder } from './folderPath'
+import { PhoneFolders } from './folders'
+import { BrowserSignIn, serverFetch } from './serverAccess'
 
 // The sync in the mobile app's database worker: the controller (sync/controller.ts), with the target's files, the
 // folder checks and the secrets answered by the window (syncHost.ts).
@@ -47,8 +49,10 @@ function mediaThrough(media: MediaHost): SyncMedia {
   }
 }
 
-export function mobilePlatform(host: WindowHost, media: MediaHost): SyncPlatform {
+export function mobilePlatform(host: WindowHost, media: MediaHost, library: SyncLibrary, signIn: BrowserSignIn): SyncPlatform {
   return {
+    library,
+    listenForSignIn: signIn.listen,
     files: (target) => filesThrough(host, target),
     folder: {
       exists: (path) => host.call('sync:folderExists', [path]) as Promise<boolean>,
@@ -65,22 +69,45 @@ export function mobilePlatform(host: WindowHost, media: MediaHost): SyncPlatform
   }
 }
 
-export function createSync({ store, service, host, media }: { store: Store; service: Service; host: WindowHost; media: MediaHost }): SyncCore {
-  return new SyncCore({
-    store,
-    service,
-    platform: mobilePlatform(host, media),
-    emit: (status) => host.emit('sync:status', status),
-    changed: (change) => host.emit('data:changed', change),
-    onPresence: (presence) => host.emit('sync:presence', presence)
-  })
+const deviceName = (): string => (/iPhone|iPad/.exec(navigator.userAgent)?.[0] ?? (navigator.userAgent.includes('Android') ? 'Android' : 'Phone'))
+
+interface PhoneSyncDeps {
+  store: Store
+  service: Service
+  host: WindowHost
+  media: MediaHost
+}
+
+export class PhoneSync extends SyncCore {
+  private readonly browserSignIn: BrowserSignIn
+
+  constructor({ store, service, host, media }: PhoneSyncDeps) {
+    const signIn = new BrowserSignIn()
+    super({
+      store,
+      service,
+      platform: mobilePlatform(host, media, new PhoneFolders(store.connection(), service), signIn),
+      emit: (status) => host.emit('sync:status', status),
+      changed: (change) => host.emit('data:changed', change),
+      onPresence: (presence) => host.emit('sync:presence', presence),
+      onSharedSpaces: (spaces) => host.emit('sharedSpaces:changed', spaces),
+      openExternal: (page) => host.emit('sync:openPage', page),
+      deviceName,
+      fetch: serverFetch(host)
+    })
+    this.browserSignIn = signIn
+  }
+
+  answerSignIn(address: string): boolean {
+    return this.browserSignIn.answer(address)
+  }
 }
 
 /**
  * The worker's `sync:` channels, and the settings channels without the sync's setting, which holds its state and is
  * changed only through the sync (as handlers.ts does on the desktop).
  */
-export function syncChannels(sync: SyncCore, service: Service): Handlers {
+export function syncChannels(sync: PhoneSync, service: Service): Handlers {
   return {
     'sync:status': () => sync.status(),
     'sync:inspect': (target: SyncTarget) => sync.inspect(target),
@@ -94,6 +121,7 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:serverInfo': (address: string) => sync.serverInfo(address),
     'sync:signIn': (address: string, how: 'window' | 'browser') => sync.signIn(address, how),
     'sync:signInAgain': (how: 'window' | 'browser') => sync.signInAgain(how),
+    'sync:signInAnswer': (address: string) => sync.answerSignIn(address),
     'sync:stopSignIn': () => sync.stopSignIn(),
     'sync:shareInfo': (deckId: number) => sync.shareInfo(deckId),
     'sync:sharePerson': (name: string) => sync.sharePerson(name),
@@ -122,6 +150,11 @@ export function syncChannels(sync: SyncCore, service: Service): Handlers {
     'sync:changeAccountPassword': (current: string, password: string) => sync.serverChangePassword(current, password),
     'sync:passwordLink': () => sync.serverPasswordLink(),
     'sync:storage': () => sync.serverStorage(),
+    'sharedSpaces:list': () => sync.sharedSpaces(),
+    'sharedSpaces:openLink': (url: string) => sync.sharedSpaceOpenLink(url),
+    'sharedSpaces:join': (url: string) => sync.sharedSpaceJoin(url),
+    'sharedSpaces:lost': () => sync.sharedSpacesLost(),
+    'sharedSpaces:takeBack': (doc: string) => sync.sharedSpaceTakeBack(doc),
     'settings:get': () => {
       const settings = service.settings()
       delete settings[SYNC_SETTING]

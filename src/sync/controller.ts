@@ -187,6 +187,7 @@ export interface SignInListener {
 }
 
 export interface SyncLibrary extends LibraryHost {
+  readonly foldersOnly?: boolean
   watchFolder?(path: string, changed: () => void): () => void
   cloudApp(): string | null
 }
@@ -1805,7 +1806,7 @@ export class SyncCore {
       signedInTo: (url) => this.signedInTo(url),
       signedOut: () => this.live.server.signedOut,
       locked: () => this.locked('server') !== null,
-      filesOn: () => this.deps.platform.library?.withFiles() ?? false,
+      filesOn: () => this.deps.platform.library?.foldersOnly === true || (this.deps.platform.library?.withFiles() ?? false),
       open: () => this.spaceServer(),
       syncServer: async () => {
         await this.now(['server'])

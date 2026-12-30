@@ -3,6 +3,7 @@ import { foldersIn } from '../../../shared/notes'
 import { findJoinLink, sharedSpaceOf, type LostSharedSpace, type SharedSpaceInvite, type SharedSpaceMount } from '../../../shared/sharedSpaces'
 import type { SyncStatus } from '../../../shared/sync'
 import styles from '../css/JoinSpaceDialog.module.css'
+import { isMobile } from '../platform'
 import { ROLE_LABELS, spaceName, SPACES_END_EVERYWHERE, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, type Notify } from '../util'
 import { HelpLink } from './HelpLink'
@@ -200,8 +201,9 @@ function JoinSteps({ link, progress, onHold, notify, onArrived, onJoined, onClos
 
   const invite = found?.invite ?? null
   const canJoin = invite?.next === 'join'
+  const needsFiles = !isMobile && found?.status.library.files === false
   useEffect(() => {
-    if (!canJoin) return
+    if (!canJoin || isMobile) return
     let current = true
     window.api.noteTree().then(
       (tree) => {
@@ -258,7 +260,7 @@ function JoinSteps({ link, progress, onHold, notify, onArrived, onJoined, onClos
 
   const join = (): void =>
     arrive(async () => {
-      if (!found?.status.library.files) await window.api.syncSetFiles(true)
+      if (needsFiles) await window.api.syncSetFiles(true)
       return window.api.sharedSpaceJoin(url.trim())
     })
   const takeBack = (space: LostSharedSpace): void => arrive(() => window.api.sharedSpaceTakeBack(space.doc))
@@ -287,23 +289,26 @@ function JoinSteps({ link, progress, onHold, notify, onArrived, onJoined, onClos
           <h3>{name}</h3>
           <p>{[invite.owner && `by ${invite.owner}`, invite.role && ROLE_LABELS[invite.role]].filter(Boolean).join(' · ')}</p>
         </div>
-        <label className={styles.field}>
-          Location
-          <Select value={folder || TOP} onValueChange={(next) => setFolder(next === TOP ? '' : next)} disabled={busy}>
-            <SelectTrigger aria-label="Location" className={styles.location}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              <SelectItem value={TOP}>Top level</SelectItem>
-              {folders.map((path) => (
-                <SelectItem key={path} value={path}>
-                  {path}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        {!found.status.library.files && <p className={styles.hint}>This also turns on “Sync notes and files”. Shared spaces need it.</p>}
+        {!isMobile && (
+          <label className={styles.field}>
+            Location
+            <Select value={folder || TOP} onValueChange={(next) => setFolder(next === TOP ? '' : next)} disabled={busy}>
+              <SelectTrigger aria-label="Location" className={styles.location}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value={TOP}>Top level</SelectItem>
+                {folders.map((path) => (
+                  <SelectItem key={path} value={path}>
+                    {path}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+        )}
+        {isMobile && <p className={styles.hint}>You get its decks here. Its notes, PDFs and files show on your computer.</p>}
+        {needsFiles && <p className={styles.hint}>This also turns on “Sync notes and files”. Shared spaces need it.</p>}
         {joining && <JoiningProgress />}
       </>
     )
