@@ -38,7 +38,7 @@ const isListening = (socketPath: string): Promise<boolean> =>
 
 export async function takeAddressesFromLaterStarts(socketPath: string, open: (address: string) => void): Promise<Server | null> {
   if (await isListening(socketPath)) return null
-  rmSync(socketPath, { force: true })
+  if (process.platform !== 'win32') rmSync(socketPath, { force: true })
   const server = createServer((socket) => {
     let received = ''
     socket.setEncoding('utf8')

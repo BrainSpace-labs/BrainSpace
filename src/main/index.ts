@@ -43,8 +43,8 @@ import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { joinLinkOf } from '../shared/sharedSpaces'
 import { EmbeddingCache } from './embeddings'
-import { openLinksWithAppImage, ownAppImage, startedWithJoinAddress } from './linuxLinks'
-import { handToRunningApp, takeAddressesFromLaterStarts } from './runningApp'
+import { appSocketPath, handLinkToRunningApp, openLinksFromBrowser, startedWithJoinAddress } from './browserLinks'
+import { takeAddressesFromLaterStarts } from './runningApp'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
@@ -79,9 +79,9 @@ function appDataDirectory(): string {
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
 
-const appSocket = join(dataDir, 'app.sock')
+const appSocket = appSocketPath(dataDir)
 const joinAddressAtStart = startedWithJoinAddress()
-if (joinAddressAtStart && (await handToRunningApp(appSocket, joinAddressAtStart))) {
+if (joinAddressAtStart && (await handLinkToRunningApp(appSocket, joinAddressAtStart))) {
   process.exit(0)
   await new Promise(() => {})
 }
@@ -430,7 +430,7 @@ if (!smokeTest) {
 Utils.onNotificationClick(() => win?.activate())
 
 const laterStarts =
-  process.platform === 'linux' && !smokeTest
+  process.platform !== 'darwin' && !smokeTest
     ? await takeAddressesFromLaterStarts(appSocket, (address) => {
         if (openJoinAddress(address)) win?.activate()
       }).catch((error: unknown) => {
@@ -438,8 +438,7 @@ const laterStarts =
         return null
       })
     : null
-const appImage = process.platform === 'linux' && !smokeTest ? ownAppImage() : null
-if (appImage) openLinksWithAppImage(appImage).catch((error: unknown) => console.error('registering for links from the browser failed', error))
+if (!smokeTest) openLinksFromBrowser(!dev).catch((error: unknown) => console.error('registering for links from the browser failed', error))
 
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) void library.detectCloud().finally(() => sync.start())
