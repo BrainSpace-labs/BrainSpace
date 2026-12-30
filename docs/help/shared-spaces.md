@@ -112,8 +112,9 @@ To add someone without a link, enter their user name under **Members**, click **
 
 ## Joining a space
 
-On a Mac, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. If you are connected to
-this server already, you do not sign in again. Everywhere else:
+On a Mac or on Linux, open the link in your browser and click **Open in BrainSpace**. Then go on with step 4. If you are
+connected to this server already, you do not sign in again. If you use the AppImage, start it once before, and again after
+you moved it, so that your browser finds it. Everywhere else, or if nothing opens:
 
 1. Copy the link, or the whole invitation.
 2. Open **All spaces** and click **Join a shared space…**. It is also under **New** in the sidebar.
