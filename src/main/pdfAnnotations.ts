@@ -166,9 +166,7 @@ export class PdfAnnotations {
       this.save(pdf.path, [])
     }
     for (const note of allNotes(this.notes.tree())) {
-      const text = this.notes.read(note.path)
-      const next = relinkPdfRefs(text, before, (path) => movedPath(path, from, to))
-      if (next !== text) this.notes.write(note.path, next)
+      this.notes.editIfThere(note.path, (text) => relinkPdfRefs(text, before, (path) => movedPath(path, from, to)))
     }
   }
 

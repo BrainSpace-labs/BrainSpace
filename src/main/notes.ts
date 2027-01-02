@@ -180,18 +180,41 @@ export class Notes {
   }
 
   save(path: string, text: string, base: string, onConflict: () => void = () => {}): string {
-    if (!existsSync(this.absolute(path))) throw new Error('This note was moved or deleted')
-    const theirs = this.read(path)
-    const merged = mergeText(base, text, theirs)
-    if (merged === null) {
-      const folder = parentPath(path)
-      const other = conflictName(path.split('/').at(-1)!, Date.now(), (name) => existsSync(this.absolute(folder ? `${folder}/${name}` : name)))
-      writeFileSync(this.absolute(folder ? `${folder}/${other}` : other), theirs, { encoding: 'utf8', flag: 'wx' })
-      onConflict()
+    const file = this.absolute(path)
+    for (let retries = CHANGED_MEANWHILE_RETRIES; ; retries--) {
+      if (!existsSync(file)) throw new Error('This note was moved or deleted')
+      const theirs = this.read(path)
+      const merged = mergeText(base, text, theirs)
+      const next = merged ?? text
+      if (next === theirs) return next
+      const copy = merged === null || retries === 0 ? this.keepConflict(path, theirs) : null
+      let isWritten = false
+      try {
+        isWritten = writeFileSafely(file, next, retries > 0 ? theirs : undefined)
+      } finally {
+        if (copy && !isWritten) rmSync(copy, { force: true })
+      }
+      if (!isWritten) continue
+      if (copy) onConflict()
+      return next
     }
-    const next = merged ?? text
-    if (next !== theirs) this.write(path, next)
-    return next
+  }
+
+  private keepConflict(path: string, text: string): string {
+    const folder = parentPath(path)
+    const inFolder = (name: string): string => this.absolute(folder ? `${folder}/${name}` : name)
+    const copy = inFolder(conflictName(path.split('/').at(-1)!, Date.now(), (name) => existsSync(inFolder(name))))
+    writeFileSync(copy, text, { encoding: 'utf8', flag: 'wx' })
+    return copy
+  }
+
+  editIfThere(path: string, change: (text: string) => string): void {
+    const file = this.absolute(path)
+    for (let retries = CHANGED_MEANWHILE_RETRIES; existsSync(file); retries--) {
+      const text = this.read(path)
+      const next = change(text)
+      if (next === text || writeFileSafely(file, next, retries > 0 ? text : undefined)) return
+    }
   }
 
   createNote(folder: string, name: string): string {
@@ -255,12 +278,7 @@ export class Notes {
   private relocate(from: string, to: string): void {
     const before = allNotes(this.tree())
     renameSync(this.absolute(from), this.absolute(to))
-    for (const note of allNotes(this.tree())) {
-      const file = this.absolute(note.path)
-      const text = readFileSync(file, 'utf8')
-      const next = relink(text, before, (path) => movedPath(path, from, to))
-      if (next !== text) writeFileSafely(file, next)
-    }
+    for (const note of allNotes(this.tree())) this.editIfThere(note.path, (text) => relink(text, before, (path) => movedPath(path, from, to)))
   }
 
   /** The notes that link to this one, each with the first line that does. */
@@ -310,6 +328,7 @@ export class Notes {
 }
 
 const ATTACHMENTS = 'attachments'
+const CHANGED_MEANWHILE_RETRIES = 5
 const NOTE_IMAGE_EXTENSIONS = new Set(Object.values(NOTE_IMAGE_TYPES))
 
 function firstLineWith(text: string, needle: string): { line: number; snippet: string } | null {
