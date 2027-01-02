@@ -6,7 +6,7 @@ import { serviceHandlers, type Handlers } from '../../src/main/serviceHandlers'
 import { dispatch, windowHost, type HostRequest, type WorkerEvent, type WorkerRequest, type WorkerResponse } from './dispatch'
 import { fileHandlers, type MediaHost } from './fileHandlers'
 import { wasmCollection, wrapWasmDatabase } from './sqliteWasm'
-import { createSync, syncChannels } from './sync'
+import { PhoneSync, syncChannels } from './sync'
 
 // The mobile app's database worker: the desktop's Store and Service on SQLite-WASM. The database is a file in the
 // origin private file system (OPFS) through SQLite's "opfs-sahpool" VFS, which works synchronously inside a worker
@@ -37,7 +37,7 @@ const handlers: Promise<Handlers> = (async () => {
   const pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'brainspace' })
   const store = new Store(wrapWasmDatabase(sqlite3, new pool.OpfsSAHPoolDb(DATABASE)))
   const service = new Service(store)
-  const sync = createSync({ store, service, host, media })
+  const sync = new PhoneSync({ store, service, host, media })
   sync.start()
   return {
     ...serviceHandlers(service, NO_HOOKS),
@@ -63,6 +63,6 @@ async function answer(request: WorkerRequest): Promise<void> {
 let queue: Promise<unknown> = Promise.resolve()
 scope.onmessage = ({ data: request }) => {
   if (host.receive(request)) return
-  if (request.channel.startsWith('sync:')) void answer(request)
+  if (request.channel.startsWith('sync:') || request.channel.startsWith('sharedSpaces:')) void answer(request)
   else queue = queue.then(() => answer(request))
 }

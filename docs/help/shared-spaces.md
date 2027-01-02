@@ -174,7 +174,8 @@ In the space, the pictures next to its name show the members. A green dot means 
 see everyone. The sidebar and **All spaces** mark shared spaces with an icon of two people.
 
 The mobile app shows the decks of shared spaces, but not their notes and files yet.
-It cannot join a space: on Android, **Open in BrainSpace** opens the app, which lets you copy the link for your computer.
+To join on the phone, tap **Open in BrainSpace** on the page of the link, or paste the link in **Settings › Join a shared
+space**. Share a space, manage its members and leave it on your computer.
 
 ## Writing a note together
 

@@ -1,19 +1,15 @@
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type BigIntStats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, sep } from 'node:path'
-import { CALENDAR_SETTING, readCalendarEvents, relocateCalendar } from '../shared/calendar'
 import { isWithin, movedPath, NOTE_EXTENSION, parentPath } from '../shared/notes'
 import type { PdfAnnotation } from '../shared/pdfs'
-import { SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
-import { readSpaces, relocateSpaces } from '../shared/spaces'
 import type { ItemKind, LibraryItem } from '../sync/library'
+import { relocatePlaces, SYNCED_SETTINGS } from './libraryPlaces'
 import { safeName, type Notes } from './notes'
 import { PdfAnnotations } from './pdfAnnotations'
 import { runProgram, type Run } from './runProgram'
 import type { Service } from './service'
 import { SYNC_FILES_SETTING, SYNC_SETTING, type SyncLibrary } from '../sync/controller'
-
-const SYNCED_SETTINGS = ['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces', SHARED_SPACES_SETTING]
 
 const SYSTEM_FILES = new Set(['.DS_Store', '.localized', '.directory'])
 
@@ -220,12 +216,7 @@ export class DiskLibrary implements SyncLibrary {
 
   relocate(from: string, to: string): void {
     const { service, notes } = this.deps
-    service.relocateDeckFolders(from, to)
-    service.relocatePdfRefs(from, to)
-    const { spaces, favoriteSpaces, [CALENDAR_SETTING]: calendar } = service.settings()
-    if (spaces !== undefined) this.setSetting('spaces', relocateSpaces(readSpaces(spaces), from, to))
-    if (Array.isArray(favoriteSpaces)) this.setSetting('favoriteSpaces', favoriteSpaces.map((path: unknown) => (typeof path === 'string' && isWithin(path, from) ? movedPath(path, from, to) : path)))
-    if (calendar !== undefined) this.setSetting(CALENDAR_SETTING, relocateCalendar(readCalendarEvents(calendar), from, to))
+    relocatePlaces(service, from, to)
     const annotations = new PdfAnnotations(notes())
     for (const [path, list] of annotations.all()) {
       if (isWithin(path, from)) annotations.restore([{ path: movedPath(path, from, to), annotations: list }, { path, annotations: [] }])

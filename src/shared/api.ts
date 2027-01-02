@@ -619,6 +619,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   syncRestoreCardVersion(cardId: number, version: SyncCardVersion): Promise<void>
   /** Tells the deck's other members that this user is editing the card now; never called while studying. */
   syncPresence(cardId: number): Promise<void>
+  onSignInLost(handler: () => void): () => void
   /** Another member's presence in a shared deck, as it arrives. */
   onSyncPresence(handler: (presence: SyncPresence) => void): () => void
   /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
