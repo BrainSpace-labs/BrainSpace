@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { ExternalChange } from '../../shared/api'
 import { MCP_TOOLS } from '../../shared/mcpTools'
+import { SHARED_SPACES_SETTING } from '../../shared/sharedSpaces'
 import { Store } from '../db'
 import { MediaStore } from '../media'
 import { InternalMcp, McpController } from '../mcp'
@@ -607,4 +608,41 @@ it('keeps a deck as it is when the deck to move it below does not exist', async 
   const deck = service.createDeck('D')
   await expect(call(client, 'update_deck', { deck_id: deck.id, name: 'E', parent_id: 999 })).rejects.toThrow('There is no deck 999')
   expect(service.decks().find((d) => d.id === deck.id)?.name).toBe('D')
+})
+
+it('shares decks and cards from "Only for me" only when the call says so', async () => {
+  const notes = new Notes(join(dir, 'notes'))
+  notes.createFolder('', 'Algebra')
+  notes.createFolder('Algebra', 'Private')
+  const deck = (name: string, folder: string | null): number => {
+    const { id } = service.createDeck(name)
+    service.moveDeckToFolder(id, folder, notes.tree())
+    return id
+  }
+  const [doubts, shared, own] = [deck('Doubts', 'Algebra/Private'), deck('Shared', 'Algebra'), deck('Own', null)]
+  const below = service.createDeck('Week 1', shared).id
+  service.setSetting(SHARED_SPACES_SETTING, { 's-11111111-2222-4333-8444-555555555555': 'Algebra' })
+  const card = (front: string): number => service.addCard({ deckId: doubts, front, back: 'a', tags: '' }).id
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(card)
+  const { token } = await mcp.configure({ enabled: true, port })
+  const client = await connect(token)
+  const agreed = { share_with_others: true }
+  const told = { shared_with_members_of: 'Algebra' }
+
+  await expect(call(client, 'update_deck', { deck_id: doubts, parent_id: below, name: 'Renamed' })).rejects.toThrow('share_with_others')
+  await expect(call(client, 'move_cards', { ids: [a], deck_id: below })).rejects.toThrow('share_with_others')
+  await expect(call(client, 'update_card', { id: a, deck_id: shared, front: 'x' })).rejects.toThrow('share_with_others')
+  const batch = [{ id: a, deck_id: shared }, { id: b, front: 'changed' }]
+  expect(await call(client, 'update_cards', { cards: batch })).toMatchObject({ updated: 1, failed: [{ id: a, error: expect.stringContaining('share_with_others') as string }] })
+  expect(changes).toBe(1)
+  expect([a, b, c, d].map((id) => service.getCard(id).deckId)).toEqual([doubts, doubts, doubts, doubts])
+  expect(service.decks().find((x) => x.id === doubts)).toMatchObject({ name: 'Doubts', parentId: null })
+
+  expect(await call(client, 'move_cards', { ids: [d], deck_id: own })).not.toHaveProperty('shared_with_members_of')
+  expect(await call(client, 'update_card', { id: a, deck_id: shared, ...agreed })).toMatchObject(told)
+  expect(await call(client, 'update_cards', { cards: [{ id: b, deck_id: shared }], ...agreed })).toMatchObject({ updated: 1, failed: [], ...told })
+  expect(await call(client, 'move_cards', { ids: [c], deck_id: below, ...agreed })).toMatchObject(told)
+  expect(await call(client, 'update_deck', { deck_id: doubts, parent_id: shared, ...agreed })).toMatchObject(told)
+  expect(service.folderOfDeck(doubts)).toBe('Algebra')
+  await client.close()
 })

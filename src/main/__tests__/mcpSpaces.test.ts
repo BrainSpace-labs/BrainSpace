@@ -718,6 +718,26 @@ describe('something in "Only for me" of a shared space', () => {
     expect(service.spaceThatWouldGet('algebra/private/Diary.md', 'ALGEBRA')).toBe('Algebra')
   })
 
+  it('stays only for the user when a widget leaves a group that is', () => {
+    call('create_space', { path: 'Algebra', empty: true })
+    const inGroup = (title: string, html: string): string =>
+      call('add_space_module', { path: 'Algebra', group_title: title, module: { kind: 'text', html } }).module_id as string
+    const [hidden, plain] = [inGroup('Mine', 'secret'), inGroup('Ours', 'hello')]
+    inGroup('Mine too', 'x')
+    const spaces = readSpaces(service.settings().spaces)
+    const groups = spaces.Algebra.groups.map((g) => (g.title.startsWith('Mine') ? { ...g, private: true } : g))
+    service.setSetting('spaces', { ...spaces, Algebra: { ...spaces.Algebra, groups } })
+    const idOf = (title: string): string => groups.find((g) => g.title === title)!.id
+    const isPrivate = (id: string): unknown => readSpaces(service.settings().spaces).Algebra.groups.flatMap((g) => g.modules).find((m) => m.id === id)!.private
+    const move = (id: string, title: string): unknown => call('update_space_module', { path: 'Algebra', module_id: id, group_id: idOf(title) })
+    move(hidden, 'Mine too')
+    expect(isPrivate(hidden)).toBeUndefined()
+    expect(JSON.stringify(move(hidden, 'Ours'))).toContain('"only_for_me":true')
+    expect(isPrivate(hidden)).toBe(true)
+    call('update_space_module', { path: 'Algebra', module_id: plain, width: 2, group_id: idOf('Ours') })
+    expect(isPrivate(plain)).toBeUndefined()
+  })
+
   it('moves without a question to where nobody else gets it', () => {
     expect(call('file_deck', { deck_id: deck, folder: null })).toEqual({ deck_id: deck, folder: null })
     expect(call('move_item', { path: 'Algebra/Private/Diary', folder: 'Mine' })).toEqual({ path: 'Mine/Diary.md' })
