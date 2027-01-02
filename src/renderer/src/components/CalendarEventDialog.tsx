@@ -1,6 +1,6 @@
 import { CalendarIcon, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { addDays, DEADLINE_TIME, EVENT_KINDS, fromLocalDate, repeats, toLocalDate, type CalendarEvent, type EventKind, type LocalDate, type LocalTime } from '../../../shared/calendar'
+import { addDays, DEADLINE_TIME, EVENT_KINDS, fromLocalDate, isMinutes, repeats, toLocalDate, type CalendarEvent, type EventKind, type LocalDate, type LocalTime } from '../../../shared/calendar'
 import { newId } from '../../../shared/spaces'
 import { KINDS, minutesText } from '../calendarText'
 import styles from '../css/CalendarEventDialog.module.css'
@@ -143,6 +143,8 @@ export function eventOf(form: Form, before: CalendarEvent | null): CalendarEvent
   const skipped = before && repeats(before) ? before.repeat.skipped : []
   if (form.weekly && (form.kind === 'lecture' || form.kind === 'other') && form.until < form.date) return 'The last week comes before the first.'
   const repeat = form.weekly ? { until: form.until, skipped } : null
+  const timed = hasStart(form.kind) || (form.kind === 'other' && form.time !== '')
+  if (timed && !isMinutes(form.minutes)) return 'Choose a length between 5 minutes and 12 hours.'
   switch (form.kind) {
     case 'lecture':
       if (!form.time) return 'Give the lecture a start time.'

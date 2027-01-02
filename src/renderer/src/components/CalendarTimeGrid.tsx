@@ -139,7 +139,7 @@ export function CalendarTimeGrid({
     const onMove = (ev: PointerEvent): void => {
       if (!moved && Math.abs(ev.clientY - originY) < DRAG_THRESHOLD) return
       moved = true
-      const cur = pointerToMinutes(ev.clientY, colEl)
+      const cur = Math.max(anchorMin - MAX_MINUTES, Math.min(anchorMin + MAX_MINUTES, pointerToMinutes(ev.clientY, colEl)))
       const startMin = Math.min(anchorMin, cur)
       const endMin = Math.min(DAY_MINUTES, Math.max(startMin + 15, Math.max(anchorMin, cur)))
       latest = { date, startMin, endMin }
