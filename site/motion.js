@@ -150,7 +150,8 @@
   }
 
   markReveal(document.querySelectorAll('.questions > h2, .cta > *, .stage-head, .stage-head + p'), 'fade', 60)
-  markReveal(document.querySelectorAll('.about > div:first-child'), 'left')
+  markReveal(document.querySelectorAll('.shared-text, .about > div:first-child'), 'left')
+  markReveal(document.querySelectorAll('.together'), 'right')
   markReveal(document.querySelectorAll('.about > div + div'), 'right', 90)
   document.querySelectorAll('.grid').forEach((grid) => {
     markReveal([...grid.children], 'fade', 55)

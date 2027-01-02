@@ -22,6 +22,7 @@
   <a class="brand" href="./"><img src="../logo.svg" alt="" width="36" height="36">BrainSpace</a>
   <nav class="nav">
     <a href="#tour">Tour</a>
+    <a href="#shared-spaces">Together</a>
     <a href="#funktionen">FAQ</a>
     <a href="#ueber">About</a>
     <a href="roadmap.html">Roadmap</a>
@@ -44,6 +45,7 @@
         <a class="btn" href="#tour">Take the tour</a>
       </div>
       <p class="platforms">macOS · Windows · Linux</p>
+      <a class="news" href="#shared-spaces">New: Shared Spaces <span aria-hidden="true">→</span></a>
     </div>
     <div class="deck" hidden>
       <div class="orbit" aria-hidden="true"></div>
@@ -84,13 +86,40 @@
   </figure>
 </section>
 
+<section id="shared-spaces" class="band shared">
+  <div class="w shared-grid">
+    <div class="shared-text">
+      <p class="kicker">New in BrainSpace 0.5</p>
+      <h2 class="title">Study <em>together.</em></h2>
+      <p>Share a Space with your study group. Everyone gets the same cards, notes and PDFs, and keeps their own progress.</p>
+      <ul>
+        <li><strong>Invite with a link</strong> You decide who can edit and who can only read.</li>
+        <li><strong>Write at the same time</strong> See live what others type and mark in PDFs.</li>
+        <li><strong>Only for me</strong> Keep things private, and the others won’t see them.</li>
+      </ul>
+    </div>
+    <div class="together" role="img" aria-label="Example of a shared Space: Mia and Jonas write in the note “Cellular respiration” at the same time. Below it is a note that only I can see.">
+      <div class="together-head"><span>Biology</span><span class="people"><i class="mia">M</i><i class="jonas">J</i><i>+2</i></span></div>
+      <div class="together-note">
+        <b>Cellular respiration</b>
+        <span>Glycolysis happens in the cytoplasm.</span>
+        <span>Next is the<span class="typed"> citric acid cycle.</span><span class="cursor mia" data-name="Mia"></span></span>
+        <span>Remember:<span class="typed late"> 1 glucose, 2 pyruvate</span><span class="cursor jonas" data-name="Jonas"></span></span>
+      </div>
+      <div class="together-private"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>My questions</span><small>Only for me</small></div>
+      <div class="together-news"><i class="jonas">J</i>Jonas added 12 cards</div>
+    </div>
+  </div>
+</section>
+
 <section id="funktionen" class="band deep">
   <div class="w questions">
     <h2 class="title">Before you start</h2>
     <div>
       <details><summary>Can I use my Anki decks?</summary><p>Import an Anki <code>.apkg</code> file to bring over cards, images and review history. BrainSpace also reads CSV and TSV files.</p></details>
       <details><summary>Where are my notes and cards stored?</summary><p>On your computer. Notes are Markdown files you can open in any text editor. Your cards and review history live in a local SQLite database.</p></details>
-      <details><summary>Can I study on two computers?</summary><p>Yes. Set up optional end-to-end encrypted sync for your decks and progress using a cloud folder, WebDAV or your own BrainSpace server.</p></details>
+      <details><summary>Can I study on two computers?</summary><p>Yes. You can sync cards, progress, Spaces, notes and PDFs through a cloud folder, WebDAV or your own BrainSpace server. Sync is optional. With a sync password, everything is end-to-end encrypted.</p></details>
+      <details><summary>What do we need for Shared Spaces?</summary><p>A <a href="https://github.com/BrainSpace-app/BrainSpace-Server">BrainSpace server</a> that all of you can reach, and an account on it for each person. You run the server yourselves. It can’t read your content, because everything is end-to-end encrypted.</p></details>
       <details id="ki"><summary>Do I need AI to study?</summary><p>No. You can study offline. Optional plug-ins add features such as voice quizzes on macOS. Only install plug-ins from sources you trust.</p></details>
     </div>
   </div>
