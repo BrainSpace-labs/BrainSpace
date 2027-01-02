@@ -23,7 +23,7 @@ export interface HeatmapRow {
 export interface Heatmap {
   /** Days with answers, oldest first. */
   days: DayCount[]
-  today: { count: number; ms: number }
+  today: { day: string; count: number; ms: number }
   /** Answers per day on the days that had any. */
   dailyAverage: number
   /** Share of days since the first answer that had answers, 0 to 1. */
@@ -144,7 +144,8 @@ export function computeHeatmap(rows: readonly HeatmapRow[], now: number, rollove
     byDay.set(key, entry)
   }
   const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day))
-  const today = dayNumber(dayKey(now))
+  const todayKey = dayKey(now)
+  const today = dayNumber(todayKey)
 
   let longestStreak = 0
   let run = 0
@@ -160,10 +161,10 @@ export function computeHeatmap(rows: readonly HeatmapRow[], now: number, rollove
 
   const total = days.reduce((sum, d) => sum + d.count, 0)
   const span = days.length ? today - dayNumber(days[0].day) + 1 : 0
-  const todayEntry = byDay.get(dayKey(now))
+  const todayEntry = byDay.get(todayKey)
   return {
     days,
-    today: { count: todayEntry?.count ?? 0, ms: todayEntry?.ms ?? 0 },
+    today: { day: todayKey, count: todayEntry?.count ?? 0, ms: todayEntry?.ms ?? 0 },
     dailyAverage: days.length ? Math.round(total / days.length) : 0,
     daysLearned: span ? days.length / span : 0,
     longestStreak,
