@@ -75,16 +75,13 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
 
   const writing = useRef<Promise<void>>(Promise.resolve())
   const failed = useRef(false)
+  const failedText = useRef('')
   const liveFailed = useRef(false)
   const isLeaving = useRef(false)
 
   /** The notes folder, so typing kept after a failed save stays with this folder's note. */
   const folder = useRef('')
   const key = (): string => noteKey(folder.current, path)
-
-  /** A failed save writes in place and can stop midway, leaving the file neither the old text nor the new. */
-  const fileMayDiffer = async (value: string): Promise<boolean> =>
-    failed.current && (await window.api.readNote(path).catch(() => null)) !== value
 
   const writeLive = async (connection: LiveConnection): Promise<void> => {
     if (!hasOwnTyping.current) return
@@ -105,14 +102,17 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
     if (live.current) return writeLive(live.current)
     const value = latest.current
     if (value === null) return
-    if (value === saved.current && !(await fileMayDiffer(value))) {
+    const isUnchanged = value === saved.current
+    const onDisk = isUnchanged && failed.current ? await window.api.readNote(path).catch(() => null) : value
+    if (isUnchanged && onDisk === value) {
       failed.current = false
       if (latest.current === value) setSaving('saved')
       return
     }
+    const wasCutShort = isUnchanged && onDisk !== null && failedText.current.startsWith(onDisk)
     const save = nextSave()
     try {
-      const written = await window.api.writeNote(path, value, failed.current ? undefined : saved.current)
+      const written = await window.api.writeNote(path, value, wasCutShort ? undefined : saved.current)
       savedNote(key(), save)
       failed.current = false
       liveFailed.current = false
@@ -129,6 +129,7 @@ export function Note({ path, name, line = null, notify, onOpenNote, onMoved = ()
       if (latest.current === value) setSaving('saved')
     } catch (e) {
       failed.current = true
+      failedText.current = value
       setSaving('failed')
       if (!leaving) return notify(errorMessage(e), 'error')
       keepUnsaved(key(), { text: value, base: saved.current }, save)
