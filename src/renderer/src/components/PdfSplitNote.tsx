@@ -4,7 +4,7 @@ import { noteFileUrl } from '../../../shared/api'
 import { allNotes, isWithin, linkedNote, noteName, parentPath, resolveNotePath, wordCount, type NoteFile } from '../../../shared/notes'
 import { pdfName, pdfSnippetMarkdown } from '../../../shared/pdfs'
 import { safeHref } from '../markdown'
-import { notesChanged, setOpenNote } from '../noteSession'
+import { notesChanged, rereadOpenNote, setOpenNote } from '../noteSession'
 import { placePath, useSharedSpaces } from '../sharedSpaces'
 import { errorMessage, type Notify } from '../util'
 import { MarkdownEditor } from './MarkdownEditor'
@@ -50,6 +50,7 @@ export const PdfSplitNote = forwardRef<
   const [saving, setSaving] = useState<'saved' | 'saving' | 'failed'>('saved')
   const saved = useRef('')
   const saves = useRef(0)
+  const timesOpened = useRef(0)
   const latest = useRef<string | null>(null)
   latest.current = text
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -105,6 +106,7 @@ export const PdfSplitNote = forwardRef<
   const writing = useRef<Promise<void>>(Promise.resolve())
 
   useEffect(() => {
+    timesOpened.current++
     if (!notePath) {
       setText(null)
       saved.current = ''
@@ -175,15 +177,20 @@ export const PdfSplitNote = forwardRef<
           target = await createNoteForPdf()
           if (!target) return false
         }
+        const openedBefore = timesOpened.current
+        const isShown = (): boolean => target === notePath && timesOpened.current === openedBefore && latest.current !== null
         await save(target, true)
         const image = payload.image ? await window.api.saveNoteImage(target, 'image/png', payload.image.base64) : null
         const block = pdfSnippetMarkdown({ path: payload.pdfPath, page: payload.page, annotationId: payload.annotationId, image, quote: payload.quote, comment: payload.comment })
-        const isOpen = target === notePath && latest.current !== null
+        const isOpen = isShown()
+        if (!isOpen) await writing.current
         const existing = isOpen ? latest.current! : await window.api.readNote(target)
         const next = withBlock(existing, block)
         const written = await window.api.writeNote(target, next, isOpen ? saved.current : existing)
         saves.current++
-        if (isOpen && latest.current !== existing) {
+        if (!isOpen || !isShown()) {
+          await rereadOpenNote()
+        } else if (latest.current !== existing) {
           saved.current = next
           handleChange(withBlock(latest.current!, block))
         } else {
