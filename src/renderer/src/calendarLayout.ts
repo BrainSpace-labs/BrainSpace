@@ -4,17 +4,23 @@ import {
   fromLocalDate,
   MAX_MINUTES,
   MIN_MINUTES,
+  occurrences,
   repeats,
   type CalendarEvent,
   type LocalDate,
   type LocalTime,
   type Occurrence
 } from '../../shared/calendar'
+import { appleSource } from './appleCalendar'
 
 export type CalendarView = 'month' | 'week' | 'day' | 'agenda'
 
+export interface DayOccurrence extends Occurrence {
+  carriedOver?: boolean
+}
+
 export interface PlacedEvent {
-  occurrence: Occurrence
+  occurrence: DayOccurrence
   startMin: number
   endMin: number
   visualEndMin: number
@@ -22,7 +28,7 @@ export interface PlacedEvent {
   columns: number
 }
 
-const DAY_MINUTES = 24 * 60
+export const DAY_MINUTES = 24 * 60
 const MIN_VISUAL_MINUTES = 25
 const DEFAULT_TIMED_MINUTES = 60
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -99,13 +105,33 @@ export function eventDurationMinutes(event: CalendarEvent): number {
   return DEFAULT_TIMED_MINUTES
 }
 
-export function layoutTimedEvents(dayOccurrences: Occurrence[]): PlacedEvent[] {
+const runsPastMidnight = (event: CalendarEvent): boolean =>
+  'minutes' in event && event.time !== null && event.minutes !== null && !appleSource(event) && timeToMinutes(event.time) + event.minutes > DAY_MINUTES
+
+export const dayShown = ({ date, carriedOver }: DayOccurrence): LocalDate => (carriedOver ? addDays(date, 1) : date)
+
+export function occurrencesByDay(events: CalendarEvent[], from: LocalDate, to: LocalDate): Map<LocalDate, DayOccurrence[]> {
+  const byDay = new Map<LocalDate, DayOccurrence[]>()
+  const parts = occurrences(events, addDays(from, -1), to).flatMap((occurrence): DayOccurrence[] =>
+    runsPastMidnight(occurrence.event) ? [occurrence, { ...occurrence, carriedOver: true }] : [occurrence]
+  )
+  for (const part of parts) {
+    const day = dayShown(part)
+    if (day < from || day > to) continue
+    const list = byDay.get(day)
+    if (list) list.push(part)
+    else byDay.set(day, [part])
+  }
+  return byDay
+}
+
+export function layoutTimedEvents(dayOccurrences: DayOccurrence[]): PlacedEvent[] {
   const items = dayOccurrences
     .filter((o) => !isAllDayOccurrence(o.event))
     .map((occurrence) => {
-      const startMin = timeToMinutes(occurrence.event.time!)
+      const startMin = timeToMinutes(occurrence.event.time!) - (occurrence.carriedOver ? DAY_MINUTES : 0)
       const endMin = Math.min(DAY_MINUTES, startMin + eventDurationMinutes(occurrence.event))
-      const visualEndMin = Math.min(DAY_MINUTES, Math.max(startMin + MIN_VISUAL_MINUTES, endMin))
+      const visualEndMin = Math.min(DAY_MINUTES, Math.max(Math.max(0, startMin) + MIN_VISUAL_MINUTES, endMin))
       return { occurrence, startMin, endMin, visualEndMin }
     })
     .sort((a, b) => a.startMin - b.startMin || b.visualEndMin - a.visualEndMin)

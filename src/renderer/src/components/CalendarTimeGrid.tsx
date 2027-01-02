@@ -2,10 +2,10 @@ import { CalendarDays } from 'lucide-react'
 import { appleSource, appleStyle } from '../appleCalendar'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  addDays,
   endTime,
   fromLocalDate,
   MAX_MINUTES,
-  occurrences,
   plannedMinutes,
   type CalendarEvent,
   type EventKind,
@@ -15,11 +15,13 @@ import {
 } from '../../../shared/calendar'
 import {
   canResize,
+  DAY_MINUTES,
   eventDurationMinutes,
   isAllDayOccurrence,
   layoutTimedEvents,
   minutesToTime,
   moveEvent,
+  occurrencesByDay,
   resizeEvent,
   snapMinutes
 } from '../calendarLayout'
@@ -33,13 +35,14 @@ const TOTAL_HEIGHT = 24 * HOUR_HEIGHT
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
 const DRAG_THRESHOLD = 6
 const DEFAULT_SCROLL_HOUR = 7.5
-const DAY_MINUTES = 24 * 60
+const SNAP_MINUTES = 15
 
 const kindClass = (kind: EventKind): string => (kind === 'block' ? styles.blockKind : styles[kind])
 const spaceClass = (space: SpaceTag | null): string =>
   space && space.color !== 'plain' ? (styles[`space-${space.color}`] ?? '') : ''
 
 const minuteTop = (minutes: number): number => (minutes / 60) * HOUR_HEIGHT
+const clockTime = (minutes: number): LocalTime => minutesToTime(minutes < 0 ? minutes + DAY_MINUTES : minutes)
 const nowMinutes = (): number => {
   const now = new Date()
   return now.getHours() * 60 + now.getMinutes()
@@ -94,13 +97,7 @@ export function CalendarTimeGrid({
   const [activeMove, setActiveMove] = useState<ActiveMove | null>(null)
   const [activeResize, setActiveResize] = useState<ActiveResize | null>(null)
 
-  const shown = occurrences(events, days[0], days.at(-1)!)
-  const byDay = new Map<LocalDate, Occurrence[]>()
-  for (const occurrence of shown) {
-    const list = byDay.get(occurrence.date)
-    if (list) list.push(occurrence)
-    else byDay.set(occurrence.date, [occurrence])
-  }
+  const byDay = occurrencesByDay(events, days[0], days.at(-1)!)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMin(nowMinutes()), 60_000)
@@ -158,24 +155,26 @@ export function CalendarTimeGrid({
     window.addEventListener('pointerup', onUp)
   }
 
-  const startMove = (occurrence: Occurrence, startMin: number, e: ReactPointerEvent<HTMLButtonElement>): void => {
+  const startMove = (occurrence: Occurrence, day: LocalDate, startMin: number, e: ReactPointerEvent<HTMLButtonElement>): void => {
     if (e.button !== 0) return
-    const colEl = colRefs.current.get(occurrence.date)
+    const colEl = colRefs.current.get(day)
     if (!colEl) return
     const originX = e.clientX
     const originY = e.clientY
     const duration = eventDurationMinutes(occurrence.event)
     const grabOffset = pointerToMinutes(e.clientY, colEl) - startMin
     let moved = false
-    let latest: ActiveMove = { occurrence, targetDate: occurrence.date, startMin, duration }
+    let latest: ActiveMove = { occurrence, targetDate: day, startMin, duration }
 
     const onMove = (ev: PointerEvent): void => {
       if (!moved && Math.hypot(ev.clientX - originX, ev.clientY - originY) < DRAG_THRESHOLD) return
       moved = true
-      const targetDate = dayAtClientX(ev.clientX, occurrence.date)
+      const targetDate = dayAtClientX(ev.clientX, day)
       const targetEl = colRefs.current.get(targetDate) ?? colEl
-      const nextStart = Math.max(0, Math.min(DAY_MINUTES - Math.min(duration, DAY_MINUTES), pointerToMinutes(ev.clientY, targetEl) - grabOffset))
-      latest = { occurrence, targetDate, startMin: snapMinutes(nextStart, 15), duration }
+      const earliest = Math.min(0, startMin)
+      const lastStart = Math.max(startMin, DAY_MINUTES - Math.min(duration, DAY_MINUTES))
+      const nextStart = Math.max(earliest, Math.min(lastStart, pointerToMinutes(ev.clientY, targetEl) - grabOffset))
+      latest = { occurrence, targetDate, startMin: nextStart === startMin ? startMin : Math.round(nextStart / SNAP_MINUTES) * SNAP_MINUTES, duration }
       setActiveMove(latest)
     }
 
@@ -188,19 +187,20 @@ export function CalendarTimeGrid({
       window.setTimeout(() => {
         suppressClickRef.current = false
       }, 0)
-      if (latest.targetDate === occurrence.date && latest.startMin === startMin) return
-      onSave(moveEvent(occurrence, latest.targetDate, minutesToTime(latest.startMin)))
+      if (latest.targetDate === day && latest.startMin === startMin) return
+      const date = latest.startMin < 0 ? addDays(latest.targetDate, -1) : latest.targetDate
+      onSave(moveEvent(occurrence, date, clockTime(latest.startMin)))
     }
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
   }
 
-  const startResize = (occurrence: Occurrence, startMin: number, e: ReactPointerEvent<HTMLSpanElement>): void => {
+  const startResize = (occurrence: Occurrence, day: LocalDate, startMin: number, e: ReactPointerEvent<HTMLSpanElement>): void => {
     e.stopPropagation()
     e.preventDefault()
     if (e.button !== 0) return
-    const colEl = colRefs.current.get(occurrence.date)
+    const colEl = colRefs.current.get(day)
     if (!colEl) return
     const initialDuration = eventDurationMinutes(occurrence.event)
     let latestDuration = initialDuration
@@ -356,14 +356,16 @@ export function CalendarTimeGrid({
                     const isResizing = activeResize?.occurrence.event.id === event.id && activeResize.occurrence.date === occurrence.date
                     const startMin = item.startMin
                     const duration = isResizing ? activeResize.duration : eventDurationMinutes(event)
-                    const visualEnd = Math.min(DAY_MINUTES, Math.max(startMin + 25, startMin + duration))
-                    const height = Math.max(22, minuteTop(visualEnd - startMin) - 2)
+                    if (startMin + duration <= 0) return null
+                    const visualStart = Math.max(0, startMin)
+                    const visualEnd = Math.min(DAY_MINUTES, Math.max(visualStart + 25, startMin + duration))
+                    const height = Math.max(22, minuteTop(visualEnd - visualStart) - 2)
                     const space = spaceOf(event)
                     const done = event.kind === 'block' && event.done
                     const room = 'room' in event ? event.room : ''
                     const widthPct = 100 / item.columns
                     const leftPct = item.column * widthPct
-                    const rangeText = `${minutesToTime(startMin)}–${endTime(minutesToTime(startMin), duration)}`
+                    const rangeText = `${clockTime(startMin)}–${endTime(clockTime(startMin), duration)}`
 
                     return (
                       <CalendarEventPopover key={`${event.id}:${occurrence.date}`} occurrence={occurrence} space={space} onSave={onSave} onEdit={onEdit} onRemove={onRemove}>
@@ -374,14 +376,14 @@ export function CalendarTimeGrid({
                           title={source && `Apple Calendar · ${source.name}`}
                           style={{
                             ...appleStyle(event),
-                            top: minuteTop(startMin) + 1,
+                            top: minuteTop(visualStart) + 1,
                             height,
                             left: `calc(${leftPct}% + 2px)`,
                             width: `calc(${widthPct}% - 4px)`
                           }}
                           onPointerDown={(e) => {
                             e.stopPropagation()
-                            if (!source) startMove(occurrence, startMin, e)
+                            if (!source) startMove(occurrence, day, startMin, e)
                           }}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -402,7 +404,7 @@ export function CalendarTimeGrid({
                             <span
                               className={styles.resizeHandle}
                               aria-hidden="true"
-                              onPointerDown={(e) => startResize(occurrence, startMin, e)}
+                              onPointerDown={(e) => startResize(occurrence, day, startMin, e)}
                               onClick={(e) => e.stopPropagation()}
                             />
                           )}
@@ -415,8 +417,8 @@ export function CalendarTimeGrid({
                     <div
                       className={`${styles.block} ${kindClass(activeMove.occurrence.event.kind)} ${spaceClass(spaceOf(activeMove.occurrence.event))} ${styles.dragging}`}
                       style={{
-                        top: minuteTop(activeMove.startMin) + 1,
-                        height: Math.max(22, minuteTop(Math.max(25, activeMove.duration)) - 2),
+                        top: minuteTop(Math.max(0, activeMove.startMin)) + 1,
+                        height: Math.max(22, minuteTop(Math.min(DAY_MINUTES, activeMove.startMin + Math.max(25, activeMove.duration)) - Math.max(0, activeMove.startMin)) - 2),
                         left: '2px',
                         width: 'calc(100% - 4px)',
                         pointerEvents: 'none'
@@ -424,7 +426,7 @@ export function CalendarTimeGrid({
                     >
                       <span className={styles.blockTitle}>{titleOf(activeMove.occurrence.event)}</span>
                       <span className={styles.blockMeta}>
-                        {minutesToTime(activeMove.startMin)}–{endTime(minutesToTime(activeMove.startMin), activeMove.duration)}
+                        {clockTime(activeMove.startMin)}–{endTime(clockTime(activeMove.startMin), activeMove.duration)}
                       </span>
                     </div>
                   )}

@@ -6,6 +6,7 @@ import {
   minutesToTime,
   monthGridDays,
   moveEvent,
+  occurrencesByDay,
   resizeEvent,
   shiftPeriod,
   startOfWeek,
@@ -78,6 +79,38 @@ describe('timed event layout', () => {
       ['b', 1, 3],
       ['c', 2, 3],
       ['d', 0, 1]
+    ])
+  })
+})
+
+describe('the events of each day', () => {
+  const daysOf = (events: CalendarEvent[], from: string, to: string) =>
+    [...occurrencesByDay(events, from, to)].map(([day, list]) => [day, list.map((o) => [o.event.id, o.date, o.carriedOver === true])])
+
+  it('carries an event past midnight over to the following day, before what begins there', () => {
+    const night = lecture('night', '23:30', 90)
+    const early: CalendarEvent = { ...lecture('early', '00:15', 30), date: '2026-12-15' }
+    expect(daysOf([early, night], '2026-12-14', '2026-12-15')).toEqual([
+      ['2026-12-14', [['night', '2026-12-14', false]]],
+      ['2026-12-15', [['night', '2026-12-14', true], ['early', '2026-12-15', false]]]
+    ])
+    expect(daysOf([night], '2026-12-15', '2026-12-15')).toEqual([['2026-12-15', [['night', '2026-12-14', true]]]])
+    expect(daysOf([night], '2026-12-14', '2026-12-14')).toEqual([['2026-12-14', [['night', '2026-12-14', false]]]])
+  })
+
+  it('does not carry over what ends at midnight, has no known end, or comes from Apple Calendar already split by day', () => {
+    const exam: CalendarEvent = { id: 'exam', kind: 'exam', title: '', date: '2026-12-14', time: '23:30', room: '', space: null }
+    const other: CalendarEvent = { ...exam, id: 'other', kind: 'other', minutes: null, repeat: null }
+    const apple = { ...other, id: 'apple', time: '00:00', minutes: 1500, apple: { id: 'a', name: 'Home', color: '' } } as CalendarEvent
+    expect(daysOf([lecture('full', '12:00', 720), exam, other, apple], '2026-12-15', '2026-12-15')).toEqual([])
+  })
+
+  it('puts the rest of an event beside what overlaps it after midnight', () => {
+    const early: CalendarEvent = { ...lecture('early', '00:15', 30), date: '2026-12-15' }
+    const day = occurrencesByDay([lecture('night', '23:30', 90), early], '2026-12-15', '2026-12-15').get('2026-12-15')!
+    expect(layoutTimedEvents(day).map((p) => [p.occurrence.event.id, p.startMin, p.endMin, p.column, p.columns])).toEqual([
+      ['night', -30, 60, 0, 2],
+      ['early', 15, 45, 1, 2]
     ])
   })
 })
