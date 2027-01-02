@@ -74,10 +74,10 @@ export const PdfSplitNote = forwardRef<
   }, [refreshLists])
 
   const save = useCallback(
-    async (targetPath = notePath, quiet = false): Promise<void> => {
+    async (targetPath = notePath, quiet = false): Promise<boolean> => {
       clearTimeout(timer.current)
       const value = latest.current
-      if (!targetPath || value === null || value === saved.current) return
+      if (!targetPath || value === null || value === saved.current) return true
       try {
         const written = await window.api.writeNote(targetPath, value, saved.current)
         saves.current++
@@ -89,9 +89,11 @@ export const PdfSplitNote = forwardRef<
           setSaving('saved')
         }
         if (latest.current === value) setSaving('saved')
+        return true
       } catch (e) {
         setSaving('failed')
         if (!quiet) notify(errorMessage(e), 'error')
+        return false
       }
     },
     [notePath, notify]
@@ -102,7 +104,7 @@ export const PdfSplitNote = forwardRef<
   selectNote.current = onSelectNote
   const saveNow = useRef(save)
   saveNow.current = save
-  const writing = useRef<Promise<void>>(Promise.resolve())
+  const writing = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     if (!notePath) {
@@ -137,7 +139,10 @@ export const PdfSplitNote = forwardRef<
     }
     const onFocus = (): void => void reread()
     window.addEventListener('focus', onFocus)
-    const close = setOpenNote({ save: () => saveNow.current(notePath, true), reread })
+    const saveOrThrow = async (): Promise<void> => {
+      if (!(await saveNow.current(notePath, true))) throw new Error(`“${noteName(notePath.split('/').at(-1)!)}” could not be saved, so nothing was changed.`)
+    }
+    const close = setOpenNote({ save: saveOrThrow, reread })
     return () => {
       live = false
       close()

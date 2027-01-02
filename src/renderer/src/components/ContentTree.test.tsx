@@ -12,6 +12,7 @@ import { ignoreSelectionChange } from './codeMirrorTesting'
 import { SharedSpacesContext, type Leaving } from '../sharedSpaces'
 import type { Notify } from '../util'
 import { ContentTree } from './ContentTree'
+import { PdfSplitNote } from './PdfSplitNote'
 
 ignoreSelectionChange()
 
@@ -686,6 +687,34 @@ describe('Note integration with ContentTree', () => {
     await settle()
     expect(host.textContent).toMatch(/Created .*2026 · Last changed .*2026/)
   })
+})
+
+it.each(['Verbs', 'Spanish'])('does not rename “%s” while the note beside a PDF in it cannot be saved', async (name) => {
+  const writeNote = vi.fn(() => Promise.reject(new Error('The folder is read-only.')))
+  const renameNote = vi.fn(() => Promise.resolve('Renamed'))
+  Object.assign(window.api, { writeNote, renameNote })
+  const notify = vi.fn()
+  await showTree({ notify })
+  act(() => row('Spanish').click())
+  const pdfHost = document.createElement('div')
+  document.body.append(pdfHost)
+  const pdfRoot = createRoot(pdfHost)
+  act(() => pdfRoot.render(<PdfSplitNote pdfPath="Book.pdf" notePath="Spanish/Verbs.md" onSelectNote={vi.fn()} onOpenFullNote={vi.fn()} notify={vi.fn()} />))
+  await settle()
+  const editor = EditorView.findFromDOM(pdfHost.querySelector('.cm-editor')!)!
+  act(() => editor.dispatch({ changes: { from: 0, insert: 'typed' } }))
+  act(() => void row(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 })))
+  act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === 'Rename…')!.click())
+  const input = host.querySelector<HTMLInputElement>('[aria-label="New name"]')!
+  act(() => typeInto(input, 'Renamed'))
+  key(input, 'Enter')
+  await settle()
+  expect(renameNote).not.toHaveBeenCalled()
+  expect(notify).toHaveBeenCalledWith('“Verbs” could not be saved, so nothing was changed.', 'error')
+  expect(editor.state.doc.toString()).toBe('typed')
+  expect(pdfHost.textContent).toContain('Not saved')
+  act(() => pdfRoot.unmount())
+  pdfHost.remove()
 })
 
 it('renames a PDF from its right-click menu', async () => {
