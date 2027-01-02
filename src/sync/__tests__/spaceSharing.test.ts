@@ -11,9 +11,10 @@ import { SyncController } from '../../main/sync'
 import { Store } from '../../main/db'
 import { HERE_FOR_MS, readSharedSpaces, SHARED_SPACES_SETTING, type SharedSpaceSummary } from '../../shared/sharedSpaces'
 import { isWithin } from '../../shared/notes'
-import { SYNC_FILES_SETTING, SYNC_SETTING } from '../controller'
+import { OLD_MEDIA_WATCH_MS, SYNC_FILES_SETTING, SYNC_SETTING } from '../controller'
 import { createVault, type EncryptedCodec, wrapForUser } from '../crypto'
 import { MEMBER_PROOF_FEATURE, ServerClient, type ServerTransport, serverVault } from '../server'
+import { sha256 } from '../transport'
 import { FakeSpaceServer } from './fakeSpaceServer'
 
 const COST = { memory: 64, iterations: 1, parallelism: 1 }
@@ -660,6 +661,88 @@ describe('sharing a space', () => {
     expect(sealedWith(doc)).toBe(second)
     await ada.sync.now()
     expect(ada.service.searchCards('', null, 100).map((card) => card.front).sort()).toEqual(['a ring', 'one', 'three', 'two'])
+  })
+
+  describe('an image uploaded while a member is removed', () => {
+    const image = new Uint8Array([1, 2, 3, 4])
+
+    const uploadDuringRemoval = async (features: string[]) => {
+      server.features.push(...features)
+      const ada = await device('ada')
+      const deck = ada.service.createDeck('Rings', null)
+      ada.service.addCard({ deckId: deck.id, front: 'a ring', back: 'x', tags: '' })
+      const bob = await device('bob')
+      await device('eve')
+      for (const name of ['bob', 'eve']) await ada.sync.share(deck.id, name, 'write', (await ada.sync.sharePerson(name)).fingerprint)
+      await bob.sync.now()
+      const doc = docOf(ada, deck.id)
+      new MediaStore(join(dir, 'bob-media')).save('ring.png', image)
+      bob.service.addCard({ deckId: bob.store.listDecks().find((one) => one.name === 'Rings')!.id, front: '<img src="ring.png">', back: 'x', tags: '' })
+      const hash = await sha256(image)
+      const [oldId] = await sideOf(bob).codec.mediaIds(doc, hash)
+      server.beforeImageUpload = async () => {
+        server.beforeImageUpload = () => Promise.resolve()
+        await ada.sync.unshare(deck.id, 'eve')
+      }
+      await bob.sync.now()
+      const { media } = server.docs.get(doc)!
+      expect([...media.keys()]).toEqual([oldId])
+      server.requests.length = 0
+      const mediaRequests = (): string[] => server.requests.filter(({ user, line }) => user === 'ada' && line.includes('/media/')).map(({ line }) => line.replace(`/docs/${doc}/media/`, ''))
+      const syncAfter = async (ms: number): Promise<void> => {
+        now += ms
+        expect((await ada.sync.now()).server.error).toBeNull()
+      }
+      const newId = async (): Promise<string> => (await sideOf(ada).codec.mediaIds(doc, hash))[0]
+      return { ada, bob, doc, hash, oldId, newId, media, mediaRequests, syncAfter }
+    }
+
+    it('is stored again under the new key, and only then deleted under the old one', async () => {
+      const { ada, bob, doc, hash, oldId, newId, media, mediaRequests, syncAfter } = await uploadDuringRemoval(['media-delete'])
+      await syncAfter(0)
+      const id = await newId()
+      expect([...media.keys()]).toEqual([id])
+      expect(Buffer.from(media.get(id)!.subarray(4, 12)).toString('hex')).toBe(newestFirst(doc)[0])
+      expect(mediaRequests().slice(-3)).toEqual([`PUT ${id}`, `GET ${id}`, `DELETE ${oldId}`])
+      await sideOf(bob).codec.reload(doc)
+      for (const d of [ada, bob]) expect(await sideOf(d).transport.getMedia(doc, hash)).toEqual(image)
+    })
+
+    it.each(['PUT', 'GET'])('stays under the old key while the new copy is not confirmed (%s fails), and is replaced later', async (method) => {
+      const { oldId, newId, media, mediaRequests, syncAfter } = await uploadDuringRemoval(['media-delete'])
+      const id = await newId()
+      server.fail = (line) => (line.startsWith(method) && line.endsWith(`/media/${id}`) && (method === 'PUT' || media.has(id)) ? 'before' : null)
+      await syncAfter(0)
+      expect(media.has(oldId)).toBe(true)
+      expect(mediaRequests().some((line) => line.startsWith('DELETE'))).toBe(false)
+      server.fail = () => null
+      await syncAfter(OLD_MEDIA_WATCH_MS)
+      expect([...media.keys()]).toEqual([id])
+    })
+
+    it('is looked for a limited number of times after the removal', async () => {
+      const { mediaRequests, syncAfter } = await uploadDuringRemoval(['media-delete'])
+      await syncAfter(0)
+      const queries = (): number => mediaRequests().filter((line) => line === 'POST query').length
+      const atFirst = queries()
+      for (let waited = 0; waited <= OLD_MEDIA_WATCH_MS; waited += 5 * 60_000) await syncAfter(5 * 60_000)
+      expect(queries() - atFirst).toBeGreaterThan(3)
+      expect(queries() - atFirst).toBeLessThan(15)
+      await syncAfter(OLD_MEDIA_WATCH_MS)
+      const before = queries()
+      for (let days = 0; days < 5; days++) await syncAfter(OLD_MEDIA_WATCH_MS)
+      expect(queries()).toBe(before)
+    })
+
+    it('is left alone on a server that cannot delete images', async () => {
+      const { oldId, media, mediaRequests, syncAfter } = await uploadDuringRemoval([])
+      await syncAfter(0)
+      const asked = mediaRequests().length
+      await syncAfter(OLD_MEDIA_WATCH_MS)
+      expect(media.has(oldId)).toBe(true)
+      expect(mediaRequests()).toHaveLength(asked)
+      expect(mediaRequests().some((line) => line.startsWith('DELETE'))).toBe(false)
+    })
   })
 
   it('goes on with a deck that was taken over before BrainSpace asked who made its keys', async () => {

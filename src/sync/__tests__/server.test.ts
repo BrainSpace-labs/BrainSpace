@@ -782,6 +782,54 @@ describe.skipIf(!available)('BrainSpace\'s sync server', () => {
     await ada.sync()
     expect(fronts(ada, 'Rotated')).toContain('from eve after bob left')
   })
+  it('replaces an image a member uploaded under the old key while another was removed (feature media-delete)', async (context) => {
+    if (!(await serverInfo(url)).features.includes('media-delete')) return context.skip()
+    let beforeUpload: (() => Promise<void>) | null = null
+    const held = (async (input: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && input.includes('/media/')) {
+        const run = beforeUpload
+        beforeUpload = null
+        await run?.()
+      }
+      return fetch(input, init)
+    }) as typeof fetch
+    const ada = await device('r-ada', 'ada')
+    const bob = await device('r-bob', 'bob', undefined, undefined, held)
+    const eve = await device('r-eve', 'eve')
+    await settle(ada, bob, eve)
+    const deck = ada.service.createDeck('Raced')
+    ada.service.addCard({ deckId: deck.id, front: 'first', back: 'x', tags: '' })
+    await ada.sync()
+    const doc = ada.engine.deckDoc(deck.id)!
+    for (const name of ['bob', 'eve']) await share(ada.client, ada.codec, doc, name, 'write')
+    await settle(bob, eve)
+    const image = new Uint8Array([5, 6, 7, 8])
+    const hash = await sha256(image)
+    const [oldId] = await bob.codec.mediaIds(doc, hash)
+    const status = async (id: string): Promise<number> => (await ada.client.call('GET', `/docs/${doc}/media/${id}`)).status
+
+    bob.media.set('late.png', image)
+    bob.service.addCard({ deckId: deckId(bob, 'Raced'), front: '<img src="late.png">', back: 'y', tags: '' })
+    beforeUpload = async () => {
+      await unshare(ada.client, ada.codec, 'ada', doc, 'eve')
+      await ada.sync()
+      await ada.transport.snapshot(doc, ada.engine.state(doc)!)
+      expect(await ada.engine.replaceOldMedia(ada.transport, 'main', doc)).toBe(true)
+    }
+    await bob.sync()
+    expect(beforeUpload).toBeNull()
+    expect(await status(oldId)).toBe(200)
+
+    await settle(bob, ada)
+    expect(await ada.engine.replaceOldMedia(ada.transport, 'main', doc)).toBe(true)
+    const [newId, ...older] = await ada.codec.mediaIds(doc, hash)
+    expect(older).toEqual([oldId])
+    expect([await status(newId), await status(oldId)]).toEqual([200, 404])
+    expect(await ada.transport.hasMediaUnderCurrentKey(doc, hash)).toBe(true)
+    await bob.codec.reload(doc)
+    for (const d of [ada, bob]) expect(await d.transport.getMedia(doc, hash)).toEqual(image)
+  })
+
   it('syncs members over the socket without asking for anything that did not change', async (context) => {
     if (!(await serverInfo(url)).features.includes(SOCKET_FEATURE)) return context.skip()
     const asked: Record<string, string[]> = { ada: [], bob: [], eve: [] }

@@ -52,6 +52,8 @@ export const LOCAL_CHECK_MS = 1_000
 export const TYPING_GAP_MS = 5_000
 const FILES_SETTLE_MS = 200
 const RETRY_MS = 15_000
+const OLD_MEDIA_FIRST_GAP_MS = 60_000
+export const OLD_MEDIA_WATCH_MS = 24 * 60 * 60_000
 /** The least time between two syncs with a server. */
 const SERVER_GAP_MS: Record<SyncTarget['kind'], number> = { folder: 0, webdav: 30_000, plugin: 30_000, server: 2_000 }
 const SOON_MS = 200
@@ -59,6 +61,11 @@ const SOON_MS = 200
 const RELEASE_MS = 2 * 60_000
 /** How long a sign-in may take before the app stops waiting for it. */
 const SIGN_IN_MS = 10 * 60_000
+
+interface OldMediaCheck {
+  rekeyedAt: number
+  dueAt: number
+}
 
 interface OwnerKey {
   publicKey: string | null
@@ -83,6 +90,7 @@ interface StoredPlace {
    * written to, and the rekey is retried on every start and sync.
    */
   rekeyPending?: Record<string, string>
+  oldMediaChecks?: Record<string, OldMediaCheck>
   spaces?: SpacesState
   keys?: Record<string, KnownKeys>
   owners?: Record<string, OwnerKey>
@@ -1089,6 +1097,7 @@ export class SyncCore {
     }
     if (places.includes('server') && this.config.server) {
       await this.keepOwnCopies()
+      await this.replaceLateMedia()
       await this.spaces.afterSync()
       if (!this.live.server.error && this.live.server.server?.codec.withoutTrustedKey().length) this.live.server.error = new KeysNotTrusted().message
     }
@@ -1593,9 +1602,39 @@ export class SyncCore {
         for (const hash of await this.engine.rekeyMedia(transport, 'server', doc)) {
           for (const id of await side.codec.oldImageIds(doc, hash)) await transport.deleteMedia(doc, id)
         }
+        const rekeyedAt = this.clock()
+        this.setOldMediaCheck(doc, { rekeyedAt, dueAt: rekeyedAt })
       }
     } finally {
       this.rekeying.delete(doc)
+    }
+  }
+
+  private setOldMediaCheck(doc: string, check: OldMediaCheck | null): void {
+    this.changeServer((server) => {
+      const oldMediaChecks = { ...server.oldMediaChecks }
+      if (check) oldMediaChecks[doc] = check
+      else delete oldMediaChecks[doc]
+      return { ...server, oldMediaChecks }
+    })
+  }
+
+  private async replaceLateMedia(): Promise<void> {
+    const { transport, server: side, error } = this.live.server
+    if (error || !side?.features.includes('media-delete') || !(transport instanceof ServerTransport) || !transport.listed) return
+    for (const [doc, { rekeyedAt, dueAt }] of Object.entries(this.config.server?.oldMediaChecks ?? {})) {
+      const now = this.clock()
+      if (now < dueAt || this.pendingRekeys()[doc] || this.rekeying.has(doc)) continue
+      if (transport.role(doc) !== 'owner') {
+        this.setOldMediaCheck(doc, null)
+        continue
+      }
+      const age = now - rekeyedAt
+      this.setOldMediaCheck(doc, { rekeyedAt, dueAt: now + Math.max(OLD_MEDIA_FIRST_GAP_MS, age) })
+      if (this.engine.hasUnread(doc)) continue
+      const isClean = await this.engine.replaceOldMedia(transport, 'server', doc).catch(() => false)
+      const isSameRekey = this.config.server?.oldMediaChecks?.[doc]?.rekeyedAt === rekeyedAt
+      if (isClean && age >= OLD_MEDIA_WATCH_MS && isSameRekey) this.setOldMediaCheck(doc, null)
     }
   }
 

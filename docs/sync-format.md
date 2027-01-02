@@ -332,7 +332,11 @@ same encrypted blobs, always encrypted. What differs from a folder:
   see "Not protected" below). Images uploaded before the removal are rewritten only on a server that can delete
   media (feature `media-delete`): the rekey then re-uploads every image the document refers to under the new key
   and deletes the blobs under the old key's ids (`DELETE /docs/{doc}/media/{id}`, the owner only, 204 also when the
-  image is not there). On an older server an image found under any of the document's known keys counts as uploaded,
+  image is not there). A member's upload can still arrive under the old key after that, so the removing app keeps a list
+  of these documents in its settings and asks again with later syncs (`POST /docs/{doc}/media/query` with the ids under
+  the older keys): at the next sync, then after growing waits, until a check at least a day after the rekey finds
+  none. It uploads what it finds under the new key, reads that copy back, and only then deletes the old id. On an
+  older server an image found under any of the document's known keys counts as uploaded,
   so they stay sealed under the old key until they are uploaded again under the new one — until then, whether the
   removed member can still fetch them relies on the server's membership check (server-side rejection of old-key
   access is tracked in the same issue). All the copies are made

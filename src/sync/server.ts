@@ -874,6 +874,23 @@ export class ServerTransport implements SyncTransport {
     this.corruptHashes.delete(`${doc}/${hash}`)
   }
 
+  async mediaUnderOldKeys(doc: string, hashes: readonly string[]): Promise<Map<string, string[]>> {
+    await this.codec.reload(doc)
+    const ids = await Promise.all(hashes.map((hash) => this.codec.oldImageIds(doc, hash)))
+    if (!ids.some((list) => list.length)) return new Map()
+    const there = new Set((await this.client.json<string[]>('POST', `/docs/${doc}/media/query`, ids.flat(), [404])) ?? [])
+    return new Map(hashes.map((hash, i): [string, string[]] => [hash, ids[i].filter((id) => there.has(id))]).filter(([, old]) => old.length))
+  }
+
+  async hasMediaUnderCurrentKey(doc: string, hash: string): Promise<boolean> {
+    const [id] = await this.codec.mediaIds(doc, hash)
+    const response = await this.client.call('GET', `/docs/${doc}/media/${id}`)
+    if (response.status === 404) return false
+    if (!response.ok) throw await problem(response)
+    const data = await this.codec.open(doc, 'media', new Uint8Array(await response.arrayBuffer()))
+    return data !== null && (await sha256(data)) === hash
+  }
+
   /** Deletes one image of the document (the owner only, feature `media-delete`); 204 also when it is not there, so a retry is fine. */
   async deleteMedia(doc: string, id: string): Promise<void> {
     const response = await this.client.call('DELETE', `/docs/${doc}/media/${id}`)
