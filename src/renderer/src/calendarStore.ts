@@ -14,6 +14,16 @@ const put = (events: CalendarEvent[], id: string, next: CalendarEvent | null): C
 export const updateCalendar = (update: (events: CalendarEvent[]) => CalendarEvent[]): void =>
   updateSetting(CALENDAR_SETTING, readCalendarEvents, update)
 
+type SpaceMove = (events: CalendarEvent[]) => CalendarEvent[]
+const spaceMoves: SpaceMove[] = []
+
+export const moveCalendarSpaces = (move: SpaceMove): void => {
+  spaceMoves.push(move)
+  updateCalendar(move)
+}
+
+const afterMoves = (event: CalendarEvent, moves: SpaceMove[]): CalendarEvent => moves.reduce((events, move) => move(events), [event])[0]
+
 const name = (event: CalendarEvent): string => event.title || 'the event'
 
 export interface ShownBy {
@@ -35,13 +45,20 @@ const linkWidgets = (eventId?: string, shownBy?: ShownBy): ExamLink[] => {
 
 const change = (changes: readonly [id: string, next: CalendarEvent | null][], shown?: string, shownBy?: ShownBy): (() => void) => {
   const links = linkWidgets(shown, shownBy)
-  const before = changes.map(([id, next]): [string, CalendarEvent | null] => {
+  const movesBefore = spaceMoves.length
+  const before = changes.map(([id, next]) => {
     const was = readCalendarEvents(storedSetting(CALENDAR_SETTING)).find((e) => e.id === id) ?? null
     updateCalendar((now) => put(now, id, next))
-    return [id, was]
+    return { id, was, spaceKept: was?.space === next?.space }
   })
   return () => {
-    for (const [id, was] of [...before].reverse()) updateCalendar((now) => put(now, id, was))
+    const moves = spaceMoves.slice(movesBefore)
+    for (const { id, was, spaceKept } of [...before].reverse())
+      updateCalendar((now) => {
+        const current = now.find((e) => e.id === id)
+        const back = was && (spaceKept && current ? { ...was, space: current.space } : afterMoves(was, moves))
+        return put(now, id, back)
+      })
     updateSetting('spaces', readSpaces, (now) => [...links].reverse().reduce((spaces, link) => unlinkExams(spaces, [link]), now))
   }
 }

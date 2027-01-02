@@ -2,8 +2,9 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
-import type { CalendarEvent } from '../../../shared/calendar'
+import { leaveSpace, relocateCalendar, type CalendarEvent } from '../../../shared/calendar'
 import { readSpaces } from '../../../shared/spaces'
+import { moveCalendarSpaces, updateCalendar } from '../calendarStore'
 import { loadSettings } from '../settings'
 import { clearUndo, runUndo } from '../undo'
 import type { Notify } from '../util'
@@ -214,5 +215,76 @@ describe('CalendarPage', () => {
     expect(saved).toHaveLength(2)
     await act(async () => void (await runUndo()))
     expect(saved).toEqual([exam])
+  })
+
+  describe('undoing after the folder of a space changed', () => {
+    const exam: CalendarEvent = { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-11', time: null, room: '', space: 'Uni/Math' }
+    const renameFolder = (events: CalendarEvent[]): CalendarEvent[] => relocateCalendar(events, 'Uni', 'School')
+    const open = (label: string): void => {
+      click(dayCell('2026-12-11').querySelector('[data-event-id="e"]')!)
+      click(document.querySelector(`[aria-label="${label} “Algebra”"]`)!)
+    }
+    const editTitle = (): void => {
+      open('Edit')
+      const dialog = document.querySelector('[role="dialog"]')!
+      type(dialog.querySelector<HTMLInputElement>('input:not([type])')!, 'Linear Algebra')
+      click(button('Save', dialog))
+      expect(saved).toMatchObject([{ title: 'Linear Algebra', space: 'Uni/Math' }])
+    }
+    const chooseNoSpace = (): void => {
+      open('Edit')
+      const dialog = document.querySelector('[role="dialog"]')!
+      const subject = [...dialog.querySelectorAll('[role="combobox"]')].find((box) => box.textContent.includes('Math'))!
+      act(() => void subject.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+      const none = [...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'No subject')!
+      act(() => void none.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+      click(button('Save', dialog))
+      expect(saved).toMatchObject([{ space: null }])
+    }
+    const undo = (): Promise<void> => act(async () => void (await runUndo()))
+
+    it('brings the old title back in the renamed space', async () => {
+      await render([exam])
+      editTitle()
+      act(() => moveCalendarSpaces(renameFolder))
+      await undo()
+      expect(saved).toEqual([{ ...exam, space: 'School/Math' }])
+    })
+
+    it('keeps the space an event got while the change was made elsewhere', async () => {
+      await render([exam])
+      editTitle()
+      act(() => updateCalendar(renameFolder))
+      await undo()
+      expect(saved).toEqual([{ ...exam, space: 'School/Math' }])
+    })
+
+    it('takes back a change of the space, into the renamed space', async () => {
+      await render([exam])
+      chooseNoSpace()
+      await undo()
+      expect(saved).toEqual([exam])
+      chooseNoSpace()
+      act(() => moveCalendarSpaces(renameFolder))
+      await undo()
+      expect(saved).toEqual([{ ...exam, space: 'School/Math' }])
+    })
+
+    it('brings a deleted event back into the renamed space', async () => {
+      await render([exam])
+      open('Remove')
+      expect(saved).toEqual([])
+      act(() => moveCalendarSpaces(renameFolder))
+      await act(async () => void (await notify.mock.calls[0][2]?.()))
+      expect(saved).toEqual([{ ...exam, space: 'School/Math' }])
+    })
+
+    it('leaves the event without a space when the space became a folder', async () => {
+      await render([exam])
+      editTitle()
+      act(() => moveCalendarSpaces((events) => leaveSpace(events, 'Uni/Math')))
+      await undo()
+      expect(saved).toEqual([{ ...exam, space: null }])
+    })
   })
 })
