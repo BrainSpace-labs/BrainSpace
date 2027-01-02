@@ -82,6 +82,7 @@ function checkNotesCall(channel: string, args: unknown[]): void {
 export interface McpEndpoint {
   url: string
   token: string
+  asksUser: true
 }
 
 export interface HostContext {

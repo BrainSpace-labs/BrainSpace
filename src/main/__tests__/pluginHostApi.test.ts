@@ -49,7 +49,7 @@ beforeEach(() => {
     }),
     settings: new PluginSettings(join(dir, 'plugin-data'), keychain),
     mediaDir: join(dir, 'media'),
-    mcp: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'internal' }),
+    mcp: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'internal', asksUser: true }),
     changed: vi.fn(),
     callPlugin: vi.fn((from: string, target: string, name: string, args: unknown[]) => Promise.resolve({ from, target, name, args }))
   }
@@ -159,7 +159,7 @@ describe('permissions of api 1', () => {
     expect(await host('invoke', ['cards:delete', 1])).toBe('deleted')
     expect(await host('invoke', ['decks:delete', 1])).toBe('gone')
     expect(await host('invoke', ['notes:createFolder', '', 'Plans'])).toBe('Plans')
-    expect(await host('mcp', [])).toEqual({ url: 'http://127.0.0.1:1/mcp', token: 'internal' })
+    expect(await host('mcp', [])).toEqual({ url: 'http://127.0.0.1:1/mcp', token: 'internal', asksUser: true })
   })
 })
 
@@ -240,7 +240,7 @@ describe('hostHandler', () => {
 
   it('answers paths, mcp and changed, and refuses anything else', async () => {
     expect(await host('paths', [])).toEqual({ data: join(dir, 'plugin-data', 'demo'), media: join(dir, 'media') })
-    expect(await host('mcp', [])).toEqual({ url: 'http://127.0.0.1:1/mcp', token: 'internal' })
+    expect(await host('mcp', [])).toEqual({ url: 'http://127.0.0.1:1/mcp', token: 'internal', asksUser: true })
     await host('changed', [])
     expect(ctx.changed).toHaveBeenCalledOnce()
     await expect(host('exec', ['ls'])).rejects.toThrow('does not answer')

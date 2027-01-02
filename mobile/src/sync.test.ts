@@ -1,21 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from '../../src/main/db'
 import { MediaStore } from '../../src/main/media'
-import { MemorySecrets } from '../../src/main/secrets'
 import { Service } from '../../src/main/service'
-import type { Handlers } from '../../src/main/serviceHandlers'
 import { SyncController } from '../../src/main/sync'
-import type { SyncTarget } from '../../src/shared/sync'
-import type { SyncCore } from '../../src/sync/controller'
-import { FileExists, type Files } from '../../src/sync/files'
-import { folderFiles } from '../../src/sync/folder'
-import { dispatch, EXISTS, type FilesOp, type WindowHost } from './dispatch'
-import type { MediaHost } from './fileHandlers'
-import { insideRoot } from './folderPath'
-import { createSync, syncChannels } from './sync'
+import { DiskLibrary } from '../../src/main/library'
+import { Notes } from '../../src/main/notes'
+import { SYNC_FILES_SETTING } from '../../src/sync/controller'
+import { makePhone, type Phone } from './phoneHarness'
 
 // The mobile app's sync against a desktop's, through one folder: the window's side is played by folderFiles on a
 // folder here (the native plug-in's part), behind `dispatch`, so errors reach the worker as messages, as they do.
@@ -23,78 +17,26 @@ import { createSync, syncChannels } from './sync'
 let dir: string
 let stop: (() => Promise<void>)[]
 
-/** The window: a picked folder is a folder under `dir`, named by its root. */
-function windowSide(media: Map<string, Uint8Array>, secrets: MemorySecrets): Handlers {
-  const files = (target: SyncTarget): Files => {
-    if (target.kind !== 'folder') throw new Error('folders only here')
-    const { root, path } = insideRoot(target.path, '')
-    const inner = folderFiles(join(dir, root, path))
-    return {
-      ...inner,
-      write: async (file, data, options) => {
-        try {
-          await inner.write(file, data, options)
-        } catch (e) {
-          if (e instanceof FileExists) throw new Error(`${EXISTS}${file}`, { cause: e })
-          throw e
-        }
-      }
-    }
-  }
-  return {
-    'sync:files': (target: SyncTarget, op: FilesOp, args: unknown[]) => (files(target)[op] as (...a: unknown[]) => Promise<unknown>)(...args),
-    'sync:folderExists': () => true,
-    'sync:folderNames': async (path: string) => folderFiles(join(dir, insideRoot(path, '').root, insideRoot(path, '').path)).list(''),
-    'sync:makeFolder': () => undefined,
-    'secrets:get': (name: string) => secrets.get(name),
-    'secrets:set': (name: string, value: string) => secrets.set(name, value),
-    'secrets:delete': (name: string) => secrets.delete(name),
-    'media:list': () => new Map([...media].map(([name, data]) => [name, data.length])),
-    'media:read': (names: string[]) => new Map(names.filter((n) => media.has(n)).map((n) => [n, media.get(n)!])),
-    'media:write': (files: Map<string, Uint8Array>) => {
-      for (const [name, data] of files) media.set(name, data)
-    }
-  }
-}
-
-function phone() {
-  const store = new Store(join(dir, 'phone.db'))
-  const service = new Service(store)
-  const media = new Map<string, Uint8Array>()
-  const secrets = new MemorySecrets()
-  const window = windowSide(media, secrets)
-  let id = 0
-  const host = {
-    call: async (channel: string, args: unknown[]) => {
-      const response = await dispatch(window, { id: ++id, channel, args })
-      if (!response.ok) throw new Error(response.error)
-      return response.value
-    },
-    emit: () => {}
-  } as unknown as WindowHost
-  const mediaHost: MediaHost = {
-    list: () => host.call('media:list', []) as Promise<Map<string, number>>,
-    read: (names) => host.call('media:read', [names]) as Promise<Map<string, Uint8Array>>,
-    write: async (files) => void (await host.call('media:write', [files]))
-  }
-  const sync: SyncCore = createSync({ store, service, host, media: mediaHost })
-  stop.push(async () => {
-    await sync.stop()
-    store.close()
-  })
-  return { store, service, media, secrets, sync, channels: syncChannels(sync, service) }
+function phone(): Phone {
+  const made = makePhone(dir)
+  stop.push(made.stop)
+  return made
 }
 
 function desktop() {
   const store = new Store(join(dir, 'desktop.db'))
   const service = new Service(store)
   const media = new MediaStore(join(dir, 'desktop-media'))
-  const sync = new SyncController({ store, service, media, backupDir: join(dir, 'backups'), emit: () => {}, changed: () => {} })
+  const notes = new Notes(join(dir, 'desktop-notes'))
+  mkdirSync(notes.root, { recursive: true })
+  service.setSetting(SYNC_FILES_SETTING, true)
+  const library = new DiskLibrary({ service, notes: () => notes, trash: (file) => Promise.resolve(rmSync(file, { recursive: true })) })
+  const sync = new SyncController({ store, service, media, backupDir: join(dir, 'backups'), emit: () => {}, changed: () => {}, library })
   stop.push(async () => {
     await sync.stop()
     store.close()
   })
-  return { service, media, sync }
+  return { service, media, sync, notes }
 }
 
 const fronts = (service: Service): string[] => service.searchCards('', null, 100).map((c) => c.front).sort()
@@ -129,6 +71,40 @@ describe('sync in the mobile app', () => {
     await pc.sync.now()
     expect(fronts(pc.service)).toEqual(['<img src="phone.png">', '<img src="pic.png">'])
     expect(new Uint8Array(pc.media.read('phone.png')!)).toEqual(new Uint8Array([4, 5]))
+  })
+
+  it('has the folders of the desktop with their decks, and leaves the notes there alone', async () => {
+    const pc = desktop()
+    const note = join(pc.notes.root, 'Math', 'Algebra', 'Rings.md')
+    mkdirSync(join(note, '..'), { recursive: true })
+    writeFileSync(note, '# Rings')
+    const deck = pc.service.createDeck('Groups', null).id
+    pc.service.setSetting('deckFolders', { [deck]: 'Math/Algebra' })
+    const target = { kind: 'folder', path: join(dir, 'Sync', 'BrainSpace') } as const
+    await pc.sync.connect({ target, password: 'a long sync password' })
+
+    const p = phone()
+    const folderOf = (name: string): string | null | undefined => p.service.decks().find((d) => d.name === name)?.folderPath
+    const { target: found } = await p.sync.inspect({ kind: 'folder', path: 'Sync' })
+    await p.sync.connect({ target: found, password: 'a long sync password' })
+    expect(folderOf('Groups')).toBe('Math/Algebra')
+
+    renameSync(join(pc.notes.root, 'Math'), join(pc.notes.root, 'Maths'))
+    pc.service.relocateDeckFolders('Math', 'Maths')
+    p.service.addCard({ deckId: p.service.decks().find((d) => d.name === 'Groups')!.id, front: 'What is a group?', back: 'x', tags: '' })
+    for (let round = 0; round < 3; round++) for (const { sync } of [pc, p]) expect((await sync.now()).cloud.error).toBeNull()
+    expect(folderOf('Groups')).toBe('Maths/Algebra')
+    expect(fronts(pc.service)).toEqual(['What is a group?'])
+    expect(readFileSync(join(pc.notes.root, 'Maths', 'Algebra', 'Rings.md'), 'utf8')).toBe('# Rings')
+    expect(existsSync(join(pc.notes.root, 'Math'))).toBe(false)
+
+    await p.stop()
+    stop = stop.filter((one) => one !== p.stop)
+    const again = phone()
+    await again.sync.now()
+    await pc.sync.now()
+    expect(again.service.decks().find((d) => d.name === 'Groups')?.folderPath).toBe('Maths/Algebra')
+    expect(existsSync(join(pc.notes.root, 'Maths', 'Algebra', 'Rings.md'))).toBe(true)
   })
 
   it('keeps the vault key in the secrets, not in the database', async () => {

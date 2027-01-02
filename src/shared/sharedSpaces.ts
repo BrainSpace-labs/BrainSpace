@@ -114,10 +114,13 @@ const JOIN_LINK = /https?:\/\/[^\s<>"'#?]{1,500}\/join\/[0-9a-f]{32}\/?#[A-Za-z0
 
 export const findJoinLink = (text: string): string | null => JOIN_LINK.exec(text)?.[0] ?? null
 
+export function appAddressQuery(address: string, action: 'join' | 'signed-in'): URLSearchParams | null {
+  const [start, query = ''] = address.split('#')[0].split('?', 2)
+  return start.toLowerCase().replace(/\/$/, '') === `brainspace://${action}` ? new URLSearchParams(query) : null
+}
+
 export function joinLinkOf(address: string): string | null {
-  const url = URL.parse(address)
-  if (url?.protocol !== 'brainspace:' || url.host !== 'join') return null
-  const link = url.searchParams.get('link') ?? ''
+  const link = appAddressQuery(address, 'join')?.get('link') ?? ''
   return findJoinLink(link) === link ? link : null
 }
 

@@ -1,6 +1,6 @@
 import type { BrainSpaceApi, ExternalChange, GraphProgress, ImportProgress, MenuCommand, SubdeckMigrationProgress } from '../../shared/api'
 import type { DataChange } from '../../shared/dataChange'
-import type { PluginNotice } from '../../shared/plugins'
+import type { PluginNotice, PluginQuestion } from '../../shared/plugins'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
 
 // `window.api` by channel: the desktop's bridge (bridge.ts, Electrobun RPC to the main process) and the mobile
@@ -160,6 +160,7 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     onLiveNote: on('sharedSpaces:liveChanged'),
     onSharedSpaces: on('sharedSpaces:changed'),
     onSyncStatus: on('sync:status'),
+    onSignInLost: on<void>('sync:signInLost'),
     onSyncPresence: on('sync:presence'),
     setCardVariants: call('cards:setVariants'),
     addCardVariants: call('cards:addVariants'),
@@ -235,6 +236,9 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     onPluginsChanged: on<void>('plugins:changed'),
     onPluginMenuItem: on<{ pluginId: string; itemId: string }>('plugins:menuItem'),
     onPluginNotice: on<PluginNotice>('plugins:notice'),
+    pluginQuestion: call('mcp:question'),
+    answerPluginQuestion: call('mcp:answerQuestion'),
+    onPluginQuestion: on<PluginQuestion | null>('mcp:question'),
     onPluginMessage: on<{ id: string; name: string; payload: unknown }>('plugins:message'),
     setMenuSpaces: call('app:menuSpaces'),
     setPluginBlocks: call('app:pluginBlocks'),

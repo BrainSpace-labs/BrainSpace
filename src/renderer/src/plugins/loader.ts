@@ -8,6 +8,7 @@ import { errorMessage } from '../util'
 import { pluginCallsOf } from './calls'
 import { refreshPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
+import { services } from './services'
 import { hasReportedFailure } from './report'
 
 export const LOAD_TIMEOUT_MS = 10_000
@@ -153,6 +154,7 @@ function teardown(id: string, entry: Entry): void {
 function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], declared: { menuItemIds: readonly string[]; cardTypeIds: readonly string[]; statsBlockIds: readonly string[]; graphViewIds: readonly string[] }): PluginUiApi {
   const { id } = source
   const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
+  entry.dispose.push(() => services.removePlugin(id))
   return {
     id,
     version: source.version,
@@ -182,6 +184,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     setVisible: (kind, buttonId, visible) => {
       if (!entry.disposed) registry.setVisible(id, kind, buttonId, visible)
     },
+    services: services.forPlugin(id, source.extends, () => !entry.disposed),
     require
   }
 }
