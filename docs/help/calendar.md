@@ -33,6 +33,7 @@ or click the trash icon to delete it. On a weekly event, choose **Only this day*
 **Every week**. Undo ([[⌘Z]]) takes back any change or move, and a deleted event comes back from its message too.
 
 Dragging a weekly event moves the whole series by the same number of days, including skipped weeks.
+When you change its **First day** in the editor, skipped weeks stay skipped on the new weekday.
 To find unfinished work past its due time, open **overdue** at the top and choose a deadline to see its day.
 
 ## Plan study time

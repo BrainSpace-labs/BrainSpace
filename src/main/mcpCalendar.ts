@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import type { ExternalChange } from '../shared/api'
 import { CALENDAR_SETTING, DEADLINE_TIME, EVENT_KINDS, occurrences, readCalendarEvents, repeats, withoutDay, type CalendarEvent } from '../shared/calendar'
+import { skippedForFirstDay } from '../shared/calendarSeries'
 import { newId, readSpaces } from '../shared/spaces'
 import { keepExamLinks } from './examLinks'
 import { undoOnly } from './mcpUndo'
@@ -60,7 +61,7 @@ export function registerCalendarTools(server: Pick<McpServer, 'registerTool'>, s
       ...old,
       id: before?.id ?? newId(),
       ...Object.fromEntries(Object.entries(input).filter(([key, value]) => value !== undefined && key !== 'repeat_until')),
-      repeat: until ? { until, skipped: keptRepeat?.skipped ?? [] } : null
+      repeat: until ? { until, skipped: before ? skippedForFirstDay(before, input.date ?? before.date) : [] } : null
     }
     const [event] = readCalendarEvents([raw])
     if (!event) throw new Error('That is not a valid event: check the day and time formats, that a lecture or block has a time and minutes (5 to 720), and that repeat_until is not before date')
