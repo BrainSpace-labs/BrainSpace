@@ -3,7 +3,10 @@
   "id": "embeddings",
   "name": "Meaning",
   "version": "0.2.0",
+  "author": "BrainSpace",
+  "description": "Compares cards in the card graph by what they mean, also across languages, with a Sentence-BERT model that runs on this computer. Downloads the model (about 120 MB) from Hugging Face the first time, after asking.",
   "main": "main.mjs",
+  "permissions": ["network", "files"],
   "methods": [
     {
       "id": "sbert",
