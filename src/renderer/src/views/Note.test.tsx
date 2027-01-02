@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
+import { mergeText } from '../../../shared/mergeText'
 import { ignoreSelectionChange } from '../components/codeMirrorTesting'
 import { notesChangedElsewhere, onNotesChanged, saveOpenNote } from '../noteSession'
 import { setPluginInfos } from '../plugins/info'
@@ -349,6 +350,54 @@ it('writes the note again when a failed save damaged the file and the typing is 
   await expect(saveOpenNote()).resolves.toBeUndefined()
   expect(writeNote).toHaveBeenLastCalledWith('A.md', 'first', undefined)
   expect(onDisk).toBe('first')
+})
+
+const failFirstSave = async (insert: string): Promise<EditorView> => {
+  const view = await open()
+  writeNote.mockImplementation((_path, text, base) => {
+    onDisk = base === undefined ? text : (mergeText(base, text, onDisk) ?? text)
+    return Promise.resolve(onDisk)
+  })
+  writeNote.mockRejectedValueOnce(new Error('The folder is read-only.'))
+  act(() => view.dispatch({ changes: { from: 3, insert } }))
+  await act(() => expect(saveOpenNote()).rejects.toThrow('could not be saved'))
+  return view
+}
+
+it('merges a change made elsewhere when a failed save is tried again', async () => {
+  onDisk = 'one\ntwo\nthree'
+  const view = await failFirstSave(' typed')
+  onDisk = 'one\ntwo\nthree outside'
+  await act(() => saveOpenNote())
+  expect(onDisk).toBe('one typed\ntwo\nthree outside')
+  expect(view.state.doc.toString()).toBe(onDisk)
+})
+
+it('saves with the text it started from when a failed save is tried again, so a conflict is noticed', async () => {
+  onDisk = 'one\ntwo'
+  await failFirstSave(' typed')
+  onDisk = 'one outside\ntwo'
+  await act(() => saveOpenNote())
+  expect(writeNote).toHaveBeenLastCalledWith('A.md', 'one typed\ntwo', 'one\ntwo')
+})
+
+it('saves the typing when a failed save is tried again and nothing changed elsewhere', async () => {
+  onDisk = 'one\ntwo'
+  const view = await failFirstSave(' typed')
+  await act(() => saveOpenNote())
+  expect(onDisk).toBe('one typed\ntwo')
+  expect(view.state.doc.toString()).toBe(onDisk)
+  expect(host.textContent).not.toContain('Not saved')
+})
+
+it('takes over a change made elsewhere when the typing of a failed save is undone', async () => {
+  onDisk = 'one\ntwo'
+  const view = await failFirstSave(' typed')
+  onDisk = 'one\ntwo outside'
+  act(() => view.dispatch({ changes: { from: 3, to: 9 } }))
+  await act(() => saveOpenNote())
+  expect(onDisk).toBe('one\ntwo outside')
+  expect(view.state.doc.toString()).toBe(onDisk)
 })
 
 it('saves one text after another, so an older one never lands after a newer one', async () => {
