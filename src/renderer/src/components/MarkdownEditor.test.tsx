@@ -41,7 +41,7 @@ function show(initial: string): EditorView {
   act(() => void forceParsing(view, view.state.doc.length, 10_000))
   return view
 }
-const shown = (): string[] => [...host.querySelectorAll('.cm-line')].map((line) => line.textContent ?? '')
+const shown = (): string[] => [...host.querySelectorAll('.cm-line')].map((line) => line.textContent)
 /** Focuses the editor (CodeMirror notices a little later) and puts the caret or selection there. */
 const caret = async (view: EditorView, at: number, head = at): Promise<void> => {
   await act(async () => {
@@ -74,7 +74,7 @@ it('reads formatted and shows the Markdown only around the caret', async () => {
 
 it('styles inline marks and code blocks in a note with a heading', async () => {
   show('# Cells\n**bold** *italic* `code`\n```js\nconst a = 1\n```')
-  const styled = (name: string): string[] => [...host.querySelectorAll(`.tok-${name}`)].map((part) => part.textContent ?? '')
+  const styled = (name: string): string[] => [...host.querySelectorAll(`.tok-${name}`)].map((part) => part.textContent)
   expect(styled('heading')).toContain('Cells')
   expect(styled('strong')).toEqual(['bold'])
   expect(styled('emphasis')).toEqual(['italic'])

@@ -77,8 +77,6 @@ const REMOTE = 'remote'
 /** The name of the target when there is only one. */
 export const DEFAULT_TARGET = 'main'
 
-// --- updates with their author ---
-
 // An update that was made here carries who made it, inside the encrypted blob: a magic, then JSON with the user's
 // name on the sync server (folder sync has none), the device, the time, and the Yjs update itself. An update
 // without the magic is an older one without an author, and is read as it is.
@@ -579,8 +577,6 @@ export class SyncEngine {
     this.renameLayoutImages = options.renameLayoutImages ?? ((layout) => layout)
   }
 
-  // --- the documents ---
-
   /** Reads the documents from the database; also after an error, when the ones in memory may be ahead of it. */
   private load(): void {
     this.activity?.reset()
@@ -826,7 +822,7 @@ export class SyncEngine {
     const them = author.user ? `${author.user}@${author.device}` : author.device
     const conflicts = loaded.doc.getMap<string>('conflicts')
     for (const event of events) {
-      const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()].map(String)
+      const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()]
       for (const uid of uids) if (pending.has(uid)) conflicts.set(uid, `${them} and ${me}`)
     }
   }
@@ -842,7 +838,7 @@ export class SyncEngine {
     if (!author) return
     const pending = this.rows.unsent(docId)
     for (const event of events) {
-      const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()].map(String)
+      const uids = event.path.length ? [String(event.path[0])] : [...event.keys.keys()]
       for (const uid of uids) if (!pending.has(uid)) this.noteVersion(docId, uid, author)
     }
   }
@@ -907,8 +903,6 @@ export class SyncEngine {
     for (const list of index.values()) list.sort((a, b) => b.value.at - a.value.at || (a.key < b.key ? 1 : -1))
     return index
   }
-
-  // --- from the database into the documents ---
 
   /**
    * Writes what changed here into the documents; whether there was anything. Does nothing before the first sync.
@@ -1136,8 +1130,6 @@ export class SyncEngine {
     for (const [docId, uid] of unsent) this.rows.noteUnsent(docId, uid, this.docs.get(docId)?.lastLog ?? 0)
   }
 
-  // --- from the documents into the database ---
-
   /** What other devices wrote that could not be used here and was left out. */
   skipped(): string[] {
     const leftOut = [...this.leftOut].map(([doc, n]) => `${this.describe(doc)}: ${n} ${n === 1 ? 'deck or card that belongs' : 'decks and cards that belong'} to another place here and ${n === 1 ? 'was' : 'were'} left out.`)
@@ -1357,7 +1349,6 @@ export class SyncEngine {
       return this.rows.decks().find((d) => !goneIds.has(d.id))
     }
 
-    // cards
     const inserted = new Set<string>()
     for (const uid of changed.cards) this.entry('cards', uid, () => this.placeCard(uid, inserted, goneIds, fallback))
 
@@ -1482,8 +1473,6 @@ export class SyncEngine {
       reset_at: newest.resetAt
     })
   }
-
-  // --- with the target ---
 
   /**
    * Exchanges changes with a target. The first time, what the target has is taken over first (cards with a uid
@@ -1662,7 +1651,7 @@ export class SyncEngine {
         if (!(e instanceof SnapshotConflict)) throw e
         // the snapshot would replace updates this device has not read: read them all, then replace them all by one
         const all = await transport.pull(loaded.id, null)
-        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null, this.unreadDocs) || recovered
+        recovered = this.recover(loaded, all, target, cursors.get(loaded.id) ?? null) || recovered
         await this.trashCopies()
         if (this.unreadDocs.has(loaded.id)) continue
         try {
@@ -1673,7 +1662,7 @@ export class SyncEngine {
         }
       }
     }
-    this.compact(false)
+    this.compact()
     const cards = changed || fetched || recovered
     return { changed: cards || arranged, cards, pulled: pulled.reduce((n, p) => n + p.updates.length, 0), pushed }
   }
@@ -2464,7 +2453,7 @@ export class SyncEngine {
    * one transaction: a cursor saved without the rows would skip those updates after a restart. Whether the database
    * changed.
    */
-  private recover(loaded: Loaded, all: Pulled, target: string, cursor: string | null, unread: Set<string>): boolean {
+  private recover(loaded: Loaded, all: Pulled, target: string, cursor: string | null): boolean {
     return this.guarded(() =>
       this.rows.transaction(() => {
         this.changed = noChanges()
@@ -2474,7 +2463,7 @@ export class SyncEngine {
           for (let i = 0; i < all.updates.length; i++) {
             if (!this.integrate(loaded.doc, all.updates[i], all.sources?.[i] ?? `an update of ${loaded.id}`)) {
               applied = false
-              unread.add(loaded.id)
+              this.unreadDocs.add(loaded.id)
             }
           }
         } finally {
@@ -2483,7 +2472,7 @@ export class SyncEngine {
         if (needsNewerApp(loaded.doc)) throw new NewerFormat(loaded.id)
         if (applied && all.cursor !== cursor) {
           this.rows.setCursor(target, loaded.id, all.cursor)
-          unread.delete(loaded.id)
+          this.unreadDocs.delete(loaded.id)
         }
         const any = this.rows.applying(() => this.apply(this.changed))
         this.write(this.rows.takeDirty())
@@ -2530,9 +2519,9 @@ export class SyncEngine {
   }
 
   /** Folds long logs into the documents' states. */
-  private compact(all: boolean): void {
+  private compact(): void {
     for (const loaded of this.docs.values()) {
-      if (!all && loaded.logged < LOG_LIMIT) continue
+      if (loaded.logged < LOG_LIMIT) continue
       this.rows.compact(loaded.id, Y.encodeStateAsUpdate(loaded.doc), loaded.lastLog)
       loaded.logged = 0
     }
@@ -2597,8 +2586,6 @@ export class SyncEngine {
   started(): boolean {
     return this.rows.tracking()
   }
-
-  // --- images ---
 
   private async hash(name: string): Promise<string | null> {
     const known = this.hashes.get(name)

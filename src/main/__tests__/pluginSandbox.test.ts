@@ -5,12 +5,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Permission } from '../../shared/plugins'
+import { parseManifest, type Permission } from '../../shared/plugins'
 import { runPluginChecks } from '../pluginChecks'
 import { PluginFetches } from '../pluginFetch'
 import { hostHandler } from '../pluginHostApi'
 import { PluginSettings } from '../pluginStore'
-import { parseManifest, PluginProcess, PluginTimeout, type PluginProcessOptions } from '../plugins'
+import { PluginProcess, PluginTimeout, type PluginProcessOptions } from '../plugins'
 import { backendModule } from './pluginFixtures'
 
 let dir: string

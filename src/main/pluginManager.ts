@@ -254,8 +254,6 @@ export class PluginManager implements Hooks {
     })
   }
 
-  // --- what the window asks ---
-
   list(): PluginInfo[] {
     const infos = [...this.entries.values()].map((e) => this.info(e))
     const shortcuts = acceptedShortcuts(infos.map((i) => ({ id: i.id, live: i.status === 'ok', items: i.menuItems })))
@@ -385,8 +383,6 @@ export class PluginManager implements Hooks {
     return clean ? join(this.settings.dir(id), 'files', clean) : null
   }
 
-  // --- what the core and the other parts ask ---
-
   /** The card types (`pluginTypeKey`) of the plug-ins that are running: what may be asked while studying. */
   liveCardTypes(): Set<string> {
     return new Set([...this.entries.values()].flatMap((e) => (e.live && e.plugin ? e.plugin.manifest.cardTypes.map((t) => pluginTypeKey(e.id, t.id)) : [])))
@@ -414,12 +410,6 @@ export class PluginManager implements Hooks {
     return entry && manifest && target ? { pluginName: manifest.name, label: target.label, live: entry.live } : null
   }
 
-  hookPluginsFor(point: ExtensionPoint): PluginManifest[] {
-    return this.targets()
-      .filter((t) => t.manifest.extends.includes(point))
-      .map((t) => t.manifest)
-  }
-
   notify(point: ExtensionPoint, payload: unknown, except?: string, timedOut?: Set<string>): Promise<void> {
     return this.hooks.notify(point, payload, except, timedOut)
   }
@@ -443,8 +433,6 @@ export class PluginManager implements Hooks {
   callPlugin(id: string, point: ExtensionPoint, ...args: unknown[]): Promise<unknown> {
     return this.hooks.callPlugin(id, point, ...args)
   }
-
-  // --- life ---
 
   /** Finds the plug-ins and checks the ones that are on, one after the other. Never throws and is not waited for. */
   async start(): Promise<void> {
@@ -509,7 +497,7 @@ export class PluginManager implements Hooks {
   watch(ms = 1500): void {
     this.unwatch()
     this.watcher = setInterval(() => void this.pollChanges(), ms)
-    this.watcher.unref?.()
+    this.watcher.unref()
   }
 
   private unwatch(): void {
@@ -605,7 +593,7 @@ export class PluginManager implements Hooks {
       this.refuseBlocked(plugin)
       const token = randomUUID()
       const timer = setTimeout(() => this.discardStaged(token), this.timing.stagedMs)
-      timer.unref?.()
+      timer.unref()
       const preview = this.previewOf(token, plugin.manifest, listed ? 'registry' : 'local')
       this.staged.set(token, { plugin, preview, timer })
       return preview
@@ -751,8 +739,6 @@ export class PluginManager implements Hooks {
     this.addNotice(entry.id, this.nameOf(entry.id), HELD)
     this.changed()
   }
-
-  // --- checking and turning off ---
 
   refreshBlockList(): Promise<void> {
     const load = this.o.loadBlockList
@@ -941,13 +927,13 @@ export class PluginManager implements Hooks {
     this.changed()
   }
 
-  private turnOff(entry: Entry, check: PluginCheck, announce = true): void {
+  private turnOff(entry: Entry, check: PluginCheck): void {
     this.deactivate(entry)
     entry.checking = false
     entry.check = check
     this.state.set(entry.id, { enabled: false, check })
     this.state.doneLoading(entry.id)
-    if (announce) this.addNotice(entry.id, entry.plugin?.manifest.name ?? entry.id, check.error ?? 'It failed its checks')
+    this.addNotice(entry.id, entry.plugin?.manifest.name ?? entry.id, check.error ?? 'It failed its checks')
     this.changed()
   }
 
@@ -974,15 +960,13 @@ export class PluginManager implements Hooks {
     this.clearWindowTimer(entry)
     if ([...this.requirementsOf(entry)].some((required) => required.awaitingWindow)) return
     entry.windowTimer = setTimeout(() => this.reportUi(entry.id, false, 'the window did not confirm that it loaded the plug-in'), this.timing.windowMs)
-    entry.windowTimer.unref?.()
+    entry.windowTimer.unref()
   }
 
   private clearWindowTimer(entry: Entry): void {
     if (entry.windowTimer) clearTimeout(entry.windowTimer)
     entry.windowTimer = null
   }
-
-  // --- finding ---
 
   private newEntry(id: string, dir: string): Entry {
     return { id, dir, plugin: null, problem: null, process: null, live: false, checking: false, awaitingWindow: false, activatedAt: 0, windowTimer: null, strikes: 0, runtimeErrors: [], check: this.state.get(id)?.check ?? null, signature: 'gone', seen: null, pendingCause: null, held: false }
@@ -1076,8 +1060,6 @@ export class PluginManager implements Hooks {
     return targets
   }
 
-  // --- what plug-ins need of each other ---
-
   private unmet(entry: Entry): string[] {
     return (entry.plugin?.manifest.requires ?? []).filter((id) => !this.entries.get(id)?.live)
   }
@@ -1146,8 +1128,6 @@ export class PluginManager implements Hooks {
     const check = this.cycleCheck(cycle, '. They are switched off and stay off, also after a restart, even one you switched on yourself, until you switch one on again once they no longer need each other')
     for (const member of cycle) if (this.isOn(member.id)) this.turnOff(member, check)
   }
-
-  // --- installing ---
 
   private refused(error: string): InstallResult {
     return { id: '', name: '', version: '', updated: false, previousVersion: null, ok: false, error }
@@ -1288,8 +1268,6 @@ export class PluginManager implements Hooks {
     this.changed()
     return result(false, previousVersion, error)
   }
-
-  // --- telling ---
 
   private addNotice(id: string, name: string, why: string): void {
     const notice: PluginNotice = { id, name, reason: why, at: Date.now() }

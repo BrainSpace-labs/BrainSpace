@@ -2,8 +2,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { appTooOld, runsInSandbox } from '../../shared/plugins'
-import { decodeVector, encodeVector, findPlugins, parseManifest, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
+import { appTooOld, parseManifest, runsInSandbox } from '../../shared/plugins'
+import { decodeVector, findPlugins, pluginEnvironment, PluginProcess, type InstalledPlugin } from '../plugins'
 import { copyFixture } from './pluginFixtures'
 
 const FIXTURE = join(import.meta.dirname, 'fixtures', 'plugins', 'fake-embeddings')
@@ -573,9 +573,9 @@ describe('text with line separators', () => {
 })
 
 describe('vectors', () => {
-  it('go across as base64 Float32 and back', () => {
-    const v = Float32Array.from([0.5, -0.25, 1])
-    expect([...decodeVector(encodeVector(v))]).toEqual([0.5, -0.25, 1])
+  it('are read from base64 Float32', () => {
+    const sent = Buffer.from(Float32Array.from([0.5, -0.25, 1]).buffer).toString('base64')
+    expect([...decodeVector(sent)]).toEqual([0.5, -0.25, 1])
     expect(() => decodeVector('AAA')).toThrow('broken vector')
   })
 })
