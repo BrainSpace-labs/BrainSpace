@@ -754,6 +754,16 @@ describe('heatmap', () => {
     service.answer(a.id, 3, 1_000)
     expect(service.heatmap(null)).toMatchObject({ today: { count: 1, ms: 1_000 }, currentStreak: 1 })
   })
+
+  it('names the study day that today stands for, also before it starts', () => {
+    const a = add('a')
+    now = new Date(2027, 0, 1, 0, 59).getTime()
+    service.answer(a.id, 4, 5_000)
+    now = new Date(2027, 0, 1, 1).getTime()
+    expect(service.heatmap(null)).toMatchObject({ days: [{ day: '2026-12-31', count: 1 }], today: { day: '2026-12-31', count: 1 } })
+    now = new Date(2027, 0, 1, 4).getTime()
+    expect(service.heatmap(null).today).toEqual({ day: '2027-01-01', count: 0, ms: 0 })
+  })
 })
 
 describe('settings', () => {

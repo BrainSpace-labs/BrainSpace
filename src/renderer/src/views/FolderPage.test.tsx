@@ -1449,7 +1449,7 @@ const twoTextsSpace = (): Space => ({
 })
 
 it('shows the activity of the decks of the space only', async () => {
-  const heatmap = vi.fn(() => Promise.resolve({ days: [], today: { cards: 0, ms: 0 }, dailyAverage: 0, daysLearned: 0, longestStreak: 0, currentStreak: 0 }))
+  const heatmap = vi.fn(() => Promise.resolve({ days: [], today: { day: '2026-12-24', count: 0, ms: 0 }, dailyAverage: 0, daysLearned: 0, longestStreak: 0, currentStreak: 0 }))
   Object.assign((window as unknown as { api: object }).api, { heatmap })
   await withSpace({ color: 'sky', pattern: 'dots', groups: [{ id: 'g', title: 'Activity', collapsed: false, modules: [{ id: 'h', kind: 'heatmap', w: 4, collapsed: false }] }] })
   await settle()

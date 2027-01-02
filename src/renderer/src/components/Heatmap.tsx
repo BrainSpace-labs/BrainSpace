@@ -30,14 +30,15 @@ export function Heatmap({ deckId, version, notify }: { deckId: GraphScope; versi
   // a list of decks is the same scope while it lists the same decks
   const scope = JSON.stringify(deckId)
   const data = useLoad(() => window.api.heatmap(JSON.parse(scope) as GraphScope), [scope, version], notify)
-  const thisYear = new Date().getFullYear()
-  const [year, setYear] = useState(thisYear)
+  const [chosenYear, setChosenYear] = useState<number | null>(null)
 
   if (!data) return null
 
+  const today = data.today.day
+  const thisYear = Number(today.slice(0, 4))
+  const year = chosenYear ?? thisYear
   const counts = new Map(data.days.map((d) => [d.day, d.count]))
   const firstYear = data.days.length ? Number(data.days[0].day.slice(0, 4)) : thisYear
-  const today = key(new Date())
   // shade relative to the usual amount, so a light day still shows up
   const level = (n: number): number => {
     if (n === 0) return 0
@@ -66,11 +67,11 @@ export function Heatmap({ deckId, version, notify }: { deckId: GraphScope; versi
           {t.count > 0 && <span className="muted"> ({Math.round(t.ms / t.count / 1000)} s per card)</span>}
         </p>
         <div className="heatmap-nav">
-          <IconButton small icon={<ChevronLeftIcon size={18} />} title="Previous year" disabled={year <= firstYear} onClick={() => setYear(year - 1)} />
-          <button className="year" title="Back to this year" onClick={() => setYear(thisYear)}>
+          <IconButton small icon={<ChevronLeftIcon size={18} />} title="Previous year" disabled={year <= firstYear} onClick={() => setChosenYear(year - 1)} />
+          <button className="year" title="Back to this year" onClick={() => setChosenYear(null)}>
             {year}
           </button>
-          <IconButton small icon={<ChevronRightIcon size={18} />} title="Next year" disabled={year >= thisYear} onClick={() => setYear(year + 1)} />
+          <IconButton small icon={<ChevronRightIcon size={18} />} title="Next year" disabled={year >= thisYear} onClick={() => setChosenYear(year + 1)} />
         </div>
       </div>
 
