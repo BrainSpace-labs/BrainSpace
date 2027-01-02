@@ -4,7 +4,7 @@ import { separate } from '../shared/separateText'
 import { isWithin, movedPath, parentPath } from '../shared/notes'
 import { CALENDAR_SETTING, readCalendarEvents } from '../shared/calendar'
 import { isExam, type ExamEvent } from '../shared/exam'
-import type { PdfAnnotation } from '../shared/pdfs'
+import { isPdfPath, type PdfAnnotation } from '../shared/pdfs'
 import { readSpaces, type Space } from '../shared/spaces'
 import { BLOCK, decodeValues, encodeValues, EVENT, imagesIn, isRepeatedBlock, MARK, mergeMark, parse, PLACE, renameSpaceImages, renameValueImages, SPACE, type LocalValues, type Places, type Values } from './libraryValues'
 import { ALIASES, childKey, FILES, isName, isPath, isUid, joined, nameOf, numbered, same, setText, Tree, VALUES, unseenTexts, versionOf, type ItemKind, type Node, type TreeRules, type Version } from './libraryTree'
@@ -45,7 +45,7 @@ export interface LibraryHost {
   holdsMore(path: string): boolean
   settings(): Record<string, unknown>
   setSetting(key: string, value: unknown): void
-  annotations(): Map<string, PdfAnnotation[]>
+  annotations(onUnreadable?: (path: string, file: string) => void, known?: Iterable<string>): Map<string, PdfAnnotation[]>
   setAnnotations(path: string, annotations: PdfAnnotation[]): void
 }
 
@@ -700,7 +700,11 @@ export class Library {
         for (const [key, { local }] of userBase) if (local !== null && isWaiting(key)) own.set(key, local)
         return own
       }
-      const before = this.local()
+      const pdfsIn = (space: string, exchange: Exchange | undefined): string[] => (exchange?.knownPaths() ?? []).filter(isPdfPath).map((path) => under(space, path))
+      const held = new HeldMarks(everywhere(ownPlaces, false))
+      const local = (): LocalValues =>
+        localValues(this.deps.host, (path, file) => held.add(path, file), [...pdfsIn('', own), ...spaces.flatMap((space) => pdfsIn(space.path, running.get(space.mount.doc)))])
+      const before = local()
       const split = (local: LocalValues): Map<string, LocalValues> => this.split(local, parts.map((part) => part.scope), (path) => spaceAt(path)?.mount.doc ?? USER_SCOPE)
       const locals = split(before)
       for (const [doc, parts] of ownParts) locals.set(doc, withPages(locals.get(doc)!, parts.marked(pagesIn(locals.get(doc)!))))
@@ -715,7 +719,7 @@ export class Library {
         if (part.scope === USER_SCOPE) for (const [key, json] of ownValues(locals, false)) typed.set(key, json)
         const here = renameValueImages(typed, this.deps.images.there(part.scope))
         this.deps.transact(() => {
-          const sent = this.sendValues(part.scope, here, imagesIn(typed), part.fresh, (key) => aside?.wasOwn(key) === true)
+          const sent = this.sendValues(part.scope, here, imagesIn(typed), part.fresh, (key) => aside?.wasOwn(key) === true, (key) => held.has(key, places))
           aside?.withdraw(this.deps.doc(part.scope).getMap<string>(VALUES))
           const log = sent.length ? this.logOf(part.scope) : null
           if (!log) return
@@ -736,8 +740,8 @@ export class Library {
       })
       const after = this.combine(before, results)
       changed = this.applySettings(before, after)
-      if (own.withFiles) changed = this.applyAnnotations(before, after, parts[0].places(false)) || changed
-      const settled = split(this.local())
+      if (own.withFiles) changed = this.applyAnnotations(before, after, parts[0].places(false), held) || changed
+      const settled = split(local())
       const unsent = results.flatMap((result) => (result.movedExams ?? []).map((exam) => EVENT + exam.id))
       for (const part of parts) {
         if (!part.live) continue
@@ -748,16 +752,15 @@ export class Library {
         if (part.scope === USER_SCOPE) for (const [key, json] of ownValues(settled, true)) typed.set(key, json)
         const here = renameValueImages(typed, this.deps.images.there(part.scope))
         if (part.scope === USER_SCOPE) for (const key of unsent) here.set(key, remote.get(key) ?? '')
+        held.keepBase(rows.scoped(part.scope).values(), here, remote, part.places(false))
         rows.scoped(part.scope).setValues(here, remote)
         this.edited.delete(part.scope)
       }
+      this.left.push(...held.problems)
+      this.unfinished ||= held.hasMoved
       for (const { mount } of spaces) if (mount.fresh && running.has(mount.doc)) rows.setMount({ ...rows.mounts().find((row) => row.doc === mount.doc)!, fresh: false })
     })
     return changed
-  }
-
-  private local(): LocalValues {
-    return localValues(this.deps.host)
   }
 
   private split(local: LocalValues, scopes: string[], ownerOf: (path: string) => string): Map<string, LocalValues> {
@@ -791,7 +794,7 @@ export class Library {
     }
   }
 
-  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean, wasOwn: (key: string) => boolean): SentValue[] {
+  private sendValues(scope: string, here: Values, typed: ReadonlySet<string>, fresh: boolean, wasOwn: (key: string) => boolean, isHeld: (key: string) => boolean): SentValue[] {
     const shared = this.deps.doc(scope).getMap<string>(VALUES)
     const there = new Map([...shared.entries()].filter(([, json]) => typeof json === 'string'))
     const withFiles = this.deps.host.withFiles()
@@ -810,19 +813,20 @@ export class Library {
     }
     const base = this.deps.rows.scoped(scope).values()
     for (const key of [...new Set([...base.keys(), ...here.keys()])].sort((a, b) => Number(here.has(a)) - Number(here.has(b)))) {
-      if (!withFiles && key.startsWith(MARK)) continue
+      if (key.startsWith(MARK) && (!withFiles || isHeld(key))) continue
       const mine = here.get(key)
       const known = base.get(key)
       const theirs = there.get(key)
-      if (mine === (known?.local ?? undefined)) continue
+      const before = known?.local ?? (mine !== undefined && key.startsWith(MARK) ? known?.remote : null) ?? undefined
+      if (mine === before) continue
       if (mine === undefined) {
         if (theirs === known?.remote && (scope === USER_SCOPE || key !== SPACE)) {
           sent.push({ key, before: theirs, after: undefined })
           shared.delete(key)
           there.delete(key)
         }
-      } else if (known?.local && theirs && theirs !== known.remote && key.startsWith(MARK)) {
-        const merged = mergeMark(known.local, mine, theirs)
+      } else if (before && theirs && theirs !== known?.remote && key.startsWith(MARK)) {
+        const merged = mergeMark(before, mine, theirs)
         if (merged !== theirs) send(key, merged)
       } else if (known ? theirs !== mine : theirs === undefined && (wasOwn(key) || !isRepeatedBlock(key, mine, there))) send(key, mine)
     }
@@ -842,11 +846,12 @@ export class Library {
     return changed
   }
 
-  private applyAnnotations(before: LocalValues, after: LocalValues, places: Places): boolean {
+  private applyAnnotations(before: LocalValues, after: LocalValues, places: Places, held: HeldMarks): boolean {
     let changed = false
     for (const path of new Set([...before.annotations.keys(), ...after.annotations.keys()])) {
       const next = after.annotations.get(path) ?? []
       if (JSON.stringify(before.annotations.get(path) ?? []) === JSON.stringify(next)) continue
+      if (held.isAt(path)) continue
       if (!after.annotations.has(path) && places.ref(path)?.includes('/')) continue
       this.deps.host.setAnnotations(path, next)
       changed = true
@@ -857,11 +862,54 @@ export class Library {
 
 const SYNCED = new Set(['deckFolders', 'folderLimits', 'favoriteSpaces', 'spaceDefaults', CALENDAR_SETTING, 'spaces'])
 
-function localValues(host: LibraryHost): LocalValues {
+class HeldMarks {
+  private readonly uids = new Set<string>()
+  private readonly paths = new Set<string>()
+  private readonly reported = new Map<string, LibraryProblem>()
+  hasMoved = false
+
+  constructor(private readonly everywhere: Places) {}
+
+  get problems(): LibraryProblem[] {
+    return [...this.reported.values()]
+  }
+
+  add(path: string, file: string): void {
+    const ref = this.everywhere.ref(path)
+    if (!ref || ref.includes('/')) return
+    const now = this.everywhere.path(ref) ?? path
+    this.uids.add(ref.slice(ref.indexOf(':') + 1))
+    this.paths.add(now)
+    this.hasMoved ||= now !== path
+    this.reported.set(now, { path: now, reason: `its annotations cannot be read. They are not synced, and nothing is deleted on your other devices. Restore or delete ${file} in your notes folder` })
+  }
+
+  isAt(path: string): boolean {
+    return this.paths.has(path)
+  }
+
+  has(key: string, places: Places): boolean {
+    if (!this.uids.size || !key.startsWith(MARK)) return false
+    const uid = key.slice(MARK.length, key.indexOf('/', MARK.length))
+    return this.uids.has(uid) || this.paths.has(places.path(uid) ?? '')
+  }
+
+  keepBase(base: ReadonlyMap<string, { remote: string | null }>, here: Values, remote: Values, places: Places): void {
+    if (!this.uids.size) return
+    for (const key of new Set([...base.keys(), ...here.keys()])) {
+      if (!this.has(key, places)) continue
+      here.delete(key)
+      const known = base.get(key)?.remote
+      if (known) remote.set(key, known)
+    }
+  }
+}
+
+function localValues(host: LibraryHost, onUnreadable?: (path: string, file: string) => void, known?: Iterable<string>): LocalValues {
   const settings = host.settings()
   const spaces = settings.spaces === undefined ? undefined : readSpaces(settings.spaces)
   const calendar = settings[CALENDAR_SETTING] === undefined ? undefined : readCalendarEvents(settings[CALENDAR_SETTING])
-  return { settings: { ...settings, spaces, [CALENDAR_SETTING]: calendar }, annotations: host.withFiles() ? host.annotations() : new Map<string, PdfAnnotation[]>() }
+  return { settings: { ...settings, spaces, [CALENDAR_SETTING]: calendar }, annotations: host.withFiles() ? host.annotations(onUnreadable, known) : new Map<string, PdfAnnotation[]>() }
 }
 
 interface FilePlaces {
@@ -1562,6 +1610,10 @@ class Exchange {
   private baseOf(uid: string, before: FileRow | null): string | null {
     if (!before) return null
     return this.rewritten.has(uid) && before.sentTo === null ? before.text : before.base
+  }
+
+  knownPaths(): string[] {
+    return [...this.scanned.keys(), ...this.oldPaths.keys(), ...this.tree().paths().values()]
   }
 
   places(): FilePlaces {

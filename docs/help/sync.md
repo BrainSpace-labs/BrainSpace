@@ -37,6 +37,9 @@ editor. **Settings › Sync › Sync notes and files** turns this off on a devic
 - **Links**: a linked folder or file is not synced. When another device has something with the same name, that stays
   there, and the settings list it.
 - **Size**: files over 50 MB and notes over 2 MB stay on their device. The settings list them.
+- **Damaged PDF annotations**: when the annotations of a PDF cannot be read on a device, they are not synced there and the
+  settings list the PDF. Nothing is deleted on your other devices. Restore the damaged file, or delete it to get the
+  synced annotations back.
 - **Storage**: when a file changes, its old version still counts towards your storage on a sync server.
 
 ## Signed out of the server

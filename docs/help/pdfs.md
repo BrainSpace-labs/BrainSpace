@@ -57,5 +57,7 @@ to it.
 - **Moving and renaming:** move or rename PDFs and their folders in BrainSpace, and their annotations and the links in
   notes and cards come along. A PDF moved in Finder, or by an assistant, loses its annotations.
 - **Deleting:** a deleted PDF goes to the Trash with its annotations. Undo brings both back.
+- **Damaged annotations:** when BrainSpace cannot read the annotations of a PDF, it says so and names the damaged file in
+  your notes folder. Until you restore or delete that file, you cannot add or change annotations in this PDF.
 - **Pasting later:** only the last snippet copied in this session pastes with its image. After a restart, the same
   text pastes as text with a link.

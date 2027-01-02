@@ -82,8 +82,8 @@ abstract class AreaHost implements LibraryHost {
     this.all.setSetting(key, value)
   }
 
-  annotations(): ReturnType<LibraryHost['annotations']> {
-    return this.all.annotations()
+  annotations(...args: Parameters<LibraryHost['annotations']>): ReturnType<LibraryHost['annotations']> {
+    return this.all.annotations(...args)
   }
 
   setAnnotations(path: string, annotations: Parameters<LibraryHost['setAnnotations']>[1]): void {
