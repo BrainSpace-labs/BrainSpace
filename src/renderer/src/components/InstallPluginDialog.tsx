@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TriangleAlertIcon } from 'lucide-react'
-import { EXTENSION_POINTS, permissionLabel, runsInSandbox, type InstallPreview, type InstallResult } from '../../../shared/plugins'
+import { EXTENSION_POINTS, permissionLabel, PLUGIN_WARNING, replacementNote, runsOnlyInSandbox, type InstallPreview, type InstallResult, type InstallSource } from '../../../shared/plugins'
 import styles from '../css/InstallPluginDialog.module.css'
 import { useRun } from '../hooks'
 import type { Notify } from '../util'
@@ -8,8 +8,10 @@ import { Modal } from './Modal'
 import { Alert, AlertDescription } from './shadcn/alert'
 import { PluginPermissions } from './PluginPermissions'
 
-export const PLUGIN_WARNING =
-  'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
+const SOURCES: Record<InstallSource, string> = {
+  registry: 'From the BrainSpace plug-in registry. The file is the one listed there, which does not make it safe.',
+  local: 'From this computer. BrainSpace does not know where it came from.'
+}
 
 /** The last look at an unpacked plug-in: nothing of it has run, and nothing is installed until the user agrees. */
 export function InstallPluginDialog({
@@ -26,7 +28,8 @@ export function InstallPluginDialog({
   const [busy, setBusy] = useState(false)
   const run = useRun(notify)
   const { installed, newPermissions, newFullAccess, newProgram, inPlace } = preview
-  const limited = !preview.hasUi && runsInSandbox(preview.api, preview.hasBackend, preview.permissions)
+  const replacesAnother = installed && !inPlace && (installed.name !== preview.name || installed.author !== preview.author)
+  const limited = runsOnlyInSandbox(preview)
   const added = [...(newProgram ? ['Its script is an ordinary program'] : []), ...(newFullAccess ? ['Full access to the decks, cards and notes in BrainSpace'] : []), ...newPermissions.map((p) => permissionLabel(p))]
 
   const cancel = (): void => {
@@ -36,7 +39,8 @@ export function InstallPluginDialog({
   const install = (): void => {
     setBusy(true)
     void run(async () => {
-      onInstalled(await window.api.pluginInstall(preview.token))
+      const result = await window.api.pluginInstall(preview.token)
+      if (result) onInstalled(result)
       onClose()
     }).finally(() => setBusy(false))
   }
@@ -59,6 +63,7 @@ export function InstallPluginDialog({
     >
       <div className={styles.body}>
         <p className={styles.author}>{preview.author ? `by ${preview.author}` : 'No author given'}</p>
+        {!inPlace && <p className={styles.source}>{SOURCES[preview.source]}</p>}
         {preview.description && <p className={styles.description}>{preview.description}</p>}
         {inPlace && (
           <p className={styles.update}>
@@ -70,6 +75,7 @@ export function InstallPluginDialog({
             Update from {installed.version || 'an earlier version'} to {preview.version}
           </p>
         )}
+        {replacesAnother && <p className={styles.update}>{replacementNote(installed)}</p>}
         {!limited && (
           <Alert variant="destructive" className={styles.warning}>
             <TriangleAlertIcon />

@@ -25,8 +25,10 @@ import type { McpConfig } from '../shared/mcpTools'
 import { windowEvent } from './appEvents'
 import { exportWithPlugin, importWithPlugin } from './coreOps'
 import type { Hooks } from './hooks'
+import { installQuestion } from './pluginConfirm'
 import type { PluginManager } from './pluginManager'
 import { PLUGIN_EXTENSION } from './pluginInstall'
+import { PluginRegistry } from './pluginRegistry'
 import { graphNoteScope, graphScope, serviceHandlers, type Handlers } from './serviceHandlers'
 import { pathInFolder } from './savePath'
 import type { Service } from './service'
@@ -121,6 +123,18 @@ function devCommit(): Promise<string | null> {
       resolve(error ? null : out.trim() || null)
     )
   )
+}
+
+export async function confirmPluginInstall(preview: InstallPreview): Promise<boolean> {
+  const { response } = await Utils.showMessageBox({
+    type: 'warning',
+    title: 'Install plug-in',
+    ...installQuestion(preview),
+    buttons: ['Install', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  return response === 0
 }
 
 /** One file with one of these extensions, or null when cancelled. */
@@ -321,6 +335,7 @@ export function createHandlers(
   handle('sharedSpaces:clipboardLink', () => findJoinLink(Utils.clipboardReadText() ?? ''))
   handle('sharedSpaces:takeOpenedLink', () => takeOpenedLink())
 
+  const registry = new PluginRegistry({ appVersion, url: process.env.BRAINSPACE_PLUGIN_REGISTRY })
   handle('plugin:list', () => plugins.list())
   handle('plugin:themes', () => plugins.themes())
   handle('plugin:backgrounds', () => plugins.spaceBackgrounds())
@@ -346,7 +361,12 @@ export function createHandlers(
     })
     return folder ? plugins.stage(folder) : null
   })
-  handle('plugin:install', (token: string): Promise<InstallResult> => plugins.installStaged(token))
+  handle('plugin:registry', () => registry.list())
+  handle('plugin:stageFromRegistry', async (id: string): Promise<InstallPreview> => {
+    const { plugin, bytes } = await registry.download(id)
+    return plugins.stage(bytes, plugin)
+  })
+  handle('plugin:install', (token: string): Promise<InstallResult | null> => plugins.installStaged(token))
   handle('plugin:review', (id: string): Promise<InstallPreview> => plugins.review(id))
   handle('plugin:developerMode', () => plugins.developerMode)
   handle('plugin:setDeveloperMode', (on: boolean) => plugins.setDeveloperMode(on === true))

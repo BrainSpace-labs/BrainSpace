@@ -11,6 +11,7 @@ import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncI
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
 import type { InstallPreview, InstallResult, OfferedPluginBlock, PluginInfo, PluginNotice, PluginQuestion, PluginUiSource } from './plugins'
+import type { RegistryPlugin } from './pluginRegistry'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
 import type { CalendarChange } from './calendar'
@@ -787,8 +788,10 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   pluginStage(): Promise<InstallPreview | null>
   /** The same for a folder. */
   pluginStageFolder(): Promise<InstallPreview | null>
-  /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
-  pluginInstall(token: string): Promise<InstallResult>
+  pluginRegistry(): Promise<RegistryPlugin[]>
+  pluginStageFromRegistry(id: string): Promise<InstallPreview>
+  /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. Null when the user declines. */
+  pluginInstall(token: string): Promise<InstallResult | null>
   pluginReview(id: string): Promise<InstallPreview>
   pluginDeveloperMode(): Promise<boolean>
   pluginSetDeveloperMode(on: boolean): Promise<void>

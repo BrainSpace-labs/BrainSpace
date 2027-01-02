@@ -18,12 +18,18 @@ without them, nothing of them shows in the app.
 Open **Settings** in the sidebar and choose **Plug-ins**. This is the plug-in manager.
 A plug-in with settings of its own gets its own page in the list below **Plug-ins**, while it is on.
 
-- **Install from file…** takes a `.bsplugin` file.
+- **Browse** lists the plug-ins of the BrainSpace plug-in registry. Search by name, author, description or tag, then click
+  **Install**, or **Update** when a newer version than yours is listed. If you have a plug-in with the same id that did
+  not come from the registry, the button says **Replace**: it may be another plug-in, and it gets the settings of yours. BrainSpace loads the list from GitHub when you
+  open **Browse**, and downloads a plug-in only when you click. If the newest version needs a newer
+  BrainSpace, **Browse** offers the newest older version that fits, or says why none does.
+- **Installed** lists the plug-ins you have. There, **Install from file…** takes a `.bsplugin` file.
 - **Install from folder…** takes a plug-in's folder.
-- After you choose the file or folder, the manager shows a **confirmation** first. Nothing is installed or run until
-  you click **Install**. It shows the plug-in's name, version, author and description, what it hooks into, what it can
-  do in BrainSpace, what it says it does, and that BrainSpace has not checked it. Read it, and install the plug-in only
-  if you trust where it comes from.
+- After the download, or after you choose the file or folder, the manager shows a **confirmation** first. Nothing is
+  installed or run until you click **Install**. It shows the plug-in's name, version, author and description, whether it
+  comes from the registry or from this computer, what it hooks into, what it can do in BrainSpace, what it says it does,
+  and that BrainSpace has not checked it. Read it, and install the plug-in only if you trust where it comes from. For a
+  plug-in from the registry, a system dialog then asks once more.
 - Installing a plug-in that is installed already **updates** it. The confirmation then also shows what the new
   version can do in BrainSpace, or says it does, that the old one could not or did not say, and each host it can newly
   connect to. If the new version fails its checks, the old version is put back and the manager says so.
@@ -68,7 +74,9 @@ A plug-in can have a script, which works in the background, and a part in the wi
   secrets too, in the background; if the keychain does not answer, they may stay there.
   After updating from an older version on macOS, you may be asked for your keychain password once more for each saved
   secret, while BrainSpace moves it. Choose **Allow**; it is not asked again after that.
-- BrainSpace cannot tell who made a plug-in file. There is no signature and no list of approved authors.
+- **The registry does not make a plug-in safe.** Its maintainers look at a plug-in before they list it, but cannot check
+  everything. BrainSpace checks that the file it downloads is exactly the one listed.
+- BrainSpace cannot tell who made a plug-in file. There is no signature, and the author's name is the plug-in's own claim.
 
 If you are unsure about a plug-in, do not install it.
 

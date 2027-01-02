@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { BrainSpaceApi } from '../../../shared/api'
+import type { RegistryPlugin } from '../../../shared/pluginRegistry'
+import type { PluginInfo } from '../../../shared/plugins'
+import { PluginBrowser } from './PluginBrowser'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const voice: RegistryPlugin = {
+  id: 'voice',
+  name: 'Voice quiz',
+  version: '1.2.0',
+  author: 'Ada',
+  description: 'Study by voice.',
+  tags: ['speech'],
+  extends: ['page'],
+  permissions: ['network'],
+  repository: 'https://github.com/someone/voice',
+  size: 10,
+  deprecated: false,
+  unavailable: null
+}
+const atlas: RegistryPlugin = { ...voice, id: 'atlas', name: 'Atlas', author: 'Bo', description: 'Maps.', tags: [], permissions: [] }
+
+let host: HTMLElement
+let root: Root
+let api: Record<string, ReturnType<typeof vi.fn>>
+let onDownload: ReturnType<typeof vi.fn<(id: string) => void>>
+
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  api = {
+    pluginRegistry: vi.fn(() => Promise.resolve([atlas, voice])),
+    openExternal: vi.fn(() => Promise.resolve())
+  }
+  window.api = api as unknown as BrainSpaceApi
+  onDownload = vi.fn()
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+const show = async (installed: Partial<PluginInfo>[] = [], downloading: string | null = null): Promise<void> => {
+  await act(() => Promise.resolve(root.render(<PluginBrowser installed={installed as PluginInfo[]} downloading={downloading} disabled={downloading !== null} onDownload={onDownload} />)))
+  await act(() => Promise.resolve())
+}
+const button = (name: string): HTMLButtonElement | undefined =>
+  [...host.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)
+const click = (name: string): Promise<void> => act(() => Promise.resolve(button(name)!.click()))
+const names = (): (string | null)[] => [...host.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))
+
+it('lists the plug-ins and asks for the download of the chosen one', async () => {
+  await show()
+  expect(names()).toEqual(['Atlas', 'Voice quiz'])
+  expect(host.textContent).toContain('Says it connects to the internet')
+  await click('Install Voice quiz')
+  expect(onDownload).toHaveBeenCalledWith('voice')
+})
+
+it('finds plug-ins by every word in name, author, description or tags', async () => {
+  await show()
+  const input = host.querySelector('input')!
+  const search = (text: string): void =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  search('ada SPEECH ')
+  expect(names()).toEqual(['Voice quiz'])
+  search('nothing')
+  expect(names()).toEqual([])
+  expect(host.textContent).toContain('No plug-in matches')
+})
+
+it('offers an update only for an older installed version', async () => {
+  await show([{ id: 'voice', version: '1.1.0', fromRegistry: true }, { id: 'atlas', version: '1.2.0', fromRegistry: true }])
+  expect(button('Update Voice quiz')).toBeDefined()
+  expect(host.textContent).toContain('Version 1.1.0 is installed.')
+  expect(button('Install Atlas')).toBeUndefined()
+  expect(host.querySelector('section[aria-label="Atlas"]')!.textContent).toContain('Installed')
+})
+
+it('shows how large the download is', async () => {
+  api.pluginRegistry.mockResolvedValue([{ ...voice, size: 200 * 1024 * 1024 }])
+  await show()
+  expect(host.textContent).toContain('1.2.0 · 200.0 MB')
+})
+
+it('names the web hosts a plug-in connects to', async () => {
+  api.pluginRegistry.mockResolvedValue([{ ...voice, permissions: ['net:api.example.com'] }])
+  await show()
+  expect(host.textContent).toContain('Connect to api.example.com')
+})
+
+it('offers the install again when the installed version cannot be read or compared', async () => {
+  await show([{ id: 'voice', version: '', fromRegistry: true }, { id: 'atlas', version: '1.0', fromRegistry: true }])
+  expect(button('Install Voice quiz')).toBeDefined()
+  expect(button('Install Atlas')).toBeDefined()
+})
+
+it('says that it replaces a plug-in with the same id that did not come from the registry', async () => {
+  await show([{ id: 'voice', name: 'My voice', version: '1.1.0', fromRegistry: false }])
+  expect(button('Update Voice quiz')).toBeUndefined()
+  expect(button('Replace Voice quiz')).toBeDefined()
+  expect(host.textContent).toContain('You have My voice 1.1.0 with the same id, which did not come from the registry.')
+})
+
+it('says why a plug-in cannot be installed instead of offering it', async () => {
+  api.pluginRegistry.mockResolvedValue([{ ...voice, unavailable: 'Needs BrainSpace 9.0.0 or newer. This is 0.4.1.' }])
+  await show()
+  expect(button('Install Voice quiz')).toBeUndefined()
+  expect(host.textContent).toContain('Needs BrainSpace 9.0.0')
+})
+
+it('shows why the registry did not load, and tries again', async () => {
+  api.pluginRegistry.mockRejectedValueOnce(new Error('Check your internet connection.'))
+  await show()
+  expect(host.textContent).toContain('Check your internet connection.')
+  await click('Retry')
+  expect(names()).toEqual(['Atlas', 'Voice quiz'])
+})
+
+it('shows which plug-in is being downloaded and offers no other meanwhile', async () => {
+  await show([], 'voice')
+  expect(button('Install Voice quiz')!.textContent).toContain('Downloading…')
+  expect(button('Install Voice quiz')!.disabled).toBe(true)
+  expect(button('Install Atlas')!.disabled).toBe(true)
+})

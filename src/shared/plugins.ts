@@ -100,6 +100,20 @@ export const PERMISSIONS_BY_API: Record<number, readonly Permission[]> = {
   2: [...ENFORCED_PERMISSIONS, 'network', 'files', 'programs']
 }
 
+export const isKnownPermission = (value: unknown): value is Permission =>
+  typeof value === 'string' && (isNetPermission(value) || Object.hasOwn(PERMISSIONS, value))
+
+export function permissionProblem(value: unknown, api: number): string | null {
+  if (!isKnownPermission(value)) return `unknown permission “${String(value)}”`
+  if (isNetPermission(value)) {
+    if (api < 2) return `the permission “${value}” needs api 2`
+    if (isNetHost(value.slice(NET_PREFIX.length))) return null
+    return `the permission “${value}” must name one host on the internet, in lower case and without a wildcard, port or path, like net:api.example.com (no IP address, localhost, .local or .internal)`
+  }
+  if (PERMISSIONS_BY_API[api].includes(value)) return null
+  return `the permission “${value}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`
+}
+
 export interface PluginAccess {
   api: number
   permissions: readonly Permission[]
@@ -117,6 +131,9 @@ export function grantedPermissions(plugin: PluginAccess): Permission[] {
 export function runsInSandbox(api: number, hasScript: boolean, permissions: readonly Permission[]): boolean {
   return hasScript && api >= 2 && permissions.every(isEnforcedPermission)
 }
+
+export const runsOnlyInSandbox = ({ api, permissions, hasUi, hasBackend }: PluginAccess): boolean =>
+  !hasUi && runsInSandbox(api, hasBackend, permissions)
 
 /** A tool a plug-in adds to the MCP server; its arguments are plain values. */
 export interface McpToolSpec {
@@ -231,6 +248,9 @@ const list = (v: unknown, what: string): unknown[] => {
   return v
 }
 
+/** What an unpacked plug-in may take: the Meaning plug-in with its libraries is about 200 MB. */
+export const MAX_PLUGIN_BYTES = 600_000_000
+
 export const PLUGIN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 const NAME = /^[a-z][a-z0-9_]{0,39}$/
 const EXPORT_NAME = /^[a-zA-Z][\w.-]{0,63}$/
@@ -310,18 +330,9 @@ export function parseManifest(json: unknown): PluginManifest {
     if (!isExtensionPoint(point)) throw new Error(`plugin.json: “${String(point)}” is not a part of the app a plug-in can extend`)
     return point
   })
-  const permissions = list(m.permissions, 'permissions').map((p): Permission => {
-    if (typeof p === 'string' && isNetPermission(p)) {
-      if (api < 2) throw new Error(`plugin.json: the permission “${p}” needs api 2`)
-      if (!isNetHost(p.slice(NET_PREFIX.length))) {
-        throw new Error(`plugin.json: the permission “${p}” must name one host on the internet, in lower case and without a wildcard, port or path, like net:api.example.com (no IP address, localhost, .local or .internal)`)
-      }
-      return p
-    }
-    if (typeof p !== 'string' || !Object.hasOwn(PERMISSIONS, p)) throw new Error(`plugin.json: unknown permission “${String(p)}”`)
-    if (!PERMISSIONS_BY_API[api].includes(p as Permission)) {
-      throw new Error(`plugin.json: the permission “${p}” is not part of api ${api} (it has ${PERMISSIONS_BY_API[api].join(', ')})`)
-    }
+  const permissions = list(m.permissions, 'permissions').map((p) => {
+    const problem = permissionProblem(p, api)
+    if (problem) throw new Error(`plugin.json: ${problem}`)
     return p as Permission
   })
 
@@ -527,6 +538,7 @@ export interface PluginInfo {
   icon: string | null
   extends: ExtensionPoint[]
   permissions: Permission[]
+  fromRegistry: boolean
   /** The user's switch. */
   enabled: boolean
   status: PluginStatus
@@ -716,10 +728,19 @@ export interface InstallResult {
   error?: string
 }
 
+export const PLUGIN_WARNING =
+  'A plug-in is a program. It can do anything you can do on this computer: read and change your files, use the internet and start other programs. Install it only if you trust who made it. BrainSpace cannot check that.'
+
+export const replacementNote = ({ name, version, author }: { name: string; version: string; author: string }): string =>
+  `It replaces ${name} ${version}${author ? ` by ${author}` : ''}, and gets its settings and saved secrets.`
+
+export type InstallSource = 'registry' | 'local'
+
 /** A plug-in unpacked for the user to look at before it is installed; nothing of it has run. */
 export interface InstallPreview {
   /** Names the unpacked folder when it is installed or discarded. */
   token: string
+  source: InstallSource
   id: string
   name: string
   version: string
@@ -731,7 +752,7 @@ export interface InstallPreview {
   hasBackend: boolean
   hasUi: boolean
   /** The installed version this would replace; null for a new plug-in. */
-  installed: { version: string; permissions: Permission[] } | null
+  installed: { name: string; author: string; version: string; permissions: Permission[] } | null
   /** Declared now but not by the installed version; all of them for a new plug-in. */
   newPermissions: Permission[]
   newFullAccess: boolean

@@ -4,11 +4,13 @@ import { CHECK_STEP_LABELS, EXTENSION_POINTS, type InstallPreview, type InstallR
 import { HelpLink } from '../components/HelpLink'
 import { InstallPluginDialog } from '../components/InstallPluginDialog'
 import { Modal } from '../components/Modal'
+import { PluginBrowser } from '../components/PluginBrowser'
 import { PluginPermissions } from '../components/PluginPermissions'
 import { SettingRow, SettingsSection, SettingsSwitch } from '../components/SettingsFields'
 import { Alert, AlertDescription } from '../components/shadcn/alert'
 import { Button } from '../components/shadcn/button'
 import { Spinner } from '../components/shadcn/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/shadcn/tabs'
 import styles from '../css/Plugins.module.css'
 import { useRun } from '../hooks'
 import { refreshPluginInfos, usePlugins } from '../plugins/info'
@@ -51,7 +53,8 @@ export function installMessage(result: InstallResult): { ok: boolean; text: stri
 export function Plugins({ notify }: { notify: Notify }) {
   const plugins = usePlugins()
   const run = useRun(notify)
-  const [installing, setInstalling] = useState(false)
+  const [staging, setStaging] = useState(false)
+  const [downloading, setDownloading] = useState<string | null>(null)
   const [preview, setPreview] = useState<InstallPreview | null>(null)
   const [result, setResult] = useState<InstallResult | null>(null)
   const [uninstalling, setUninstalling] = useState<PluginInfo | null>(null)
@@ -60,26 +63,29 @@ export function Plugins({ notify }: { notify: Notify }) {
     refreshPluginInfos().catch((e) => notify(errorMessage(e), 'error'))
   }, [notify])
 
-  const install = (folder: boolean): void => {
-    setInstalling(true)
+  const stage = (look: () => Promise<InstallPreview | null>): void => {
+    setStaging(true)
     void run(async () => {
-      const staged = await (folder ? window.api.pluginStageFolder() : window.api.pluginStage())
+      const staged = await look()
       if (staged) setPreview(staged)
-    }).finally(() => setInstalling(false))
+    }).finally(() => {
+      setStaging(false)
+      setDownloading(null)
+    })
+  }
+  const download = (id: string): void => {
+    setDownloading(id)
+    stage(() => window.api.pluginStageFromRegistry(id))
   }
   const message = result && installMessage(result)
 
   return (
-    <div className={styles.root}>
+    <Tabs defaultValue="installed" className={styles.root}>
       <div className={styles.toolbar}>
-        <div className={styles.headerActions}>
-          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(false)}>
-            <FileUpIcon /> Install from file…
-          </Button>
-          <Button variant="outline" size="sm" disabled={installing} onClick={() => install(true)}>
-            <FolderUpIcon /> Install from folder…
-          </Button>
-        </div>
+        <TabsList aria-label="Plug-ins">
+          <TabsTrigger value="installed">Installed</TabsTrigger>
+          <TabsTrigger value="browse">Browse</TabsTrigger>
+        </TabsList>
         <HelpLink to="plugins" label="About plug-ins" />
       </div>
 
@@ -96,37 +102,50 @@ export function Plugins({ notify }: { notify: Notify }) {
         </Alert>
       )}
 
-      {plugins.length === 0 ? (
-        <section className={`panel ${styles.empty}`}>
-          <PuzzleIcon className={styles.emptyIcon} />
-          <h2>No plug-ins installed</h2>
-          <p className="muted">
-            A plug-in is a file (.bsplugin) or a folder that adds pages, buttons, card tools, import and export formats
-            or study features. Install one with the buttons above; BrainSpace checks it before it is turned on.
-          </p>
-        </section>
-      ) : (
-        <div className={styles.list}>
-          {plugins.map((plugin) => (
-            <PluginRow
-              key={plugin.id}
-              plugin={plugin}
-              plugins={plugins}
-              notify={notify}
-              onReview={() => void run(async () => setPreview(await window.api.pluginReview(plugin.id)))}
-              onUninstall={() => setUninstalling(plugin)}
-            />
-          ))}
+      <TabsContent value="installed" className={styles.installed}>
+        <div className={styles.headerActions}>
+          <Button variant="outline" size="sm" disabled={staging} onClick={() => stage(() => window.api.pluginStage())}>
+            <FileUpIcon /> Install from file…
+          </Button>
+          <Button variant="outline" size="sm" disabled={staging} onClick={() => stage(() => window.api.pluginStageFolder())}>
+            <FolderUpIcon /> Install from folder…
+          </Button>
         </div>
-      )}
-
-      <DeveloperMode notify={notify} />
+        {plugins.length === 0 ? (
+          <section className={`panel ${styles.empty}`}>
+            <PuzzleIcon className={styles.emptyIcon} />
+            <h2>No plug-ins installed</h2>
+            <p className="muted">
+              Plug-ins add pages, buttons, card tools, import and export formats or study features. Find one under Browse,
+              or install a file (.bsplugin) or folder with the buttons above.
+            </p>
+          </section>
+        ) : (
+          <div className={styles.list}>
+            {plugins.map((plugin) => (
+              <PluginRow
+                key={plugin.id}
+                plugin={plugin}
+                plugins={plugins}
+                notify={notify}
+                staging={staging}
+                onReview={() => stage(() => window.api.pluginReview(plugin.id))}
+                onUninstall={() => setUninstalling(plugin)}
+              />
+            ))}
+          </div>
+        )}
+        <DeveloperMode notify={notify} />
+      </TabsContent>
+      <TabsContent value="browse">
+        <PluginBrowser installed={plugins} downloading={downloading} disabled={staging} onDownload={download} />
+      </TabsContent>
 
       {preview && (
-        <InstallPluginDialog preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
+        <InstallPluginDialog key={preview.token} preview={preview} notify={notify} onInstalled={setResult} onClose={() => setPreview(null)} />
       )}
       {uninstalling && <UninstallDialog plugin={uninstalling} plugins={plugins} notify={notify} onClose={() => setUninstalling(null)} />}
-    </div>
+    </Tabs>
   )
 }
 
@@ -160,7 +179,7 @@ function DeveloperMode({ notify }: { notify: Notify }) {
   )
 }
 
-function PluginRow({ plugin, plugins, notify, onReview, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; onReview: () => void; onUninstall: () => void }) {
+function PluginRow({ plugin, plugins, notify, staging, onReview, onUninstall }: { plugin: PluginInfo; plugins: readonly PluginInfo[]; notify: Notify; staging: boolean; onReview: () => void; onUninstall: () => void }) {
   const run = useRun(notify)
   const runItem = useRunMenuItem()
   const status = STATUS[plugin.status]
@@ -289,7 +308,7 @@ function PluginRow({ plugin, plugins, notify, onReview, onUninstall }: { plugin:
 
       <div className={styles.actions}>
         {plugin.status === 'unconfirmed' && (
-          <Button size="sm" onClick={onReview}>
+          <Button size="sm" disabled={staging} onClick={onReview}>
             Review…
           </Button>
         )}

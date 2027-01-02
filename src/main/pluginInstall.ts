@@ -2,15 +2,13 @@ import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { unzipSync, zipSync } from 'fflate'
-import { parseManifest, type PluginManifest } from '../shared/plugins'
+import { MAX_PLUGIN_BYTES, parseManifest, type PluginManifest } from '../shared/plugins'
 
 // Getting a plug-in's code into <data dir>/plugins/<id>/: from a .bsplugin file (a zip with plugin.json at its top) or a
 // folder. A plug-in is first unpacked into a staging folder next to the others and looked at there; only then does it
 // replace the installed one. No Electrobun import.
 
 export const PLUGIN_EXTENSION = 'bsplugin'
-/** What an unpacked plug-in may take: the Meaning plug-in with its libraries is about 200 MB. */
-const MAX_BYTES = 600_000_000
 const MAX_FILES = 20_000
 const SYSTEM_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 const DOWNLOADED_MODELS = 'models'
@@ -46,7 +44,7 @@ function manifestRoot(names: string[]): string {
 }
 
 /** Unpacks the archive into a new folder inside `stagingRoot`, refusing paths that lead out of it. */
-export function stageArchive(archive: Uint8Array, stagingRoot: string, limits: ArchiveLimits = { maxBytes: MAX_BYTES, maxFiles: MAX_FILES }): StagedPlugin {
+export function stageArchive(archive: Uint8Array, stagingRoot: string, limits: ArchiveLimits = { maxBytes: MAX_PLUGIN_BYTES, maxFiles: MAX_FILES }): StagedPlugin {
   mkdirSync(stagingRoot, { recursive: true })
   let files: Record<string, Uint8Array>
   let count = 0

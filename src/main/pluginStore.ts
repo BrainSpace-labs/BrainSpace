@@ -15,6 +15,7 @@ export interface PluginAgreement {
   permissions: Permission[]
   hasBackend: boolean
   hasUi: boolean
+  fromRegistry?: boolean
 }
 
 export interface StoredPlugin {

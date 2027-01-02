@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { zipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sanitizeBackgroundGroups } from '../../shared/pluginBackgrounds'
-import type { PluginNotice } from '../../shared/plugins'
+import type { InstallPreview, PluginNotice } from '../../shared/plugins'
 import { answerCard } from '../coreOps'
 import { Store } from '../db'
 import { PluginFetches } from '../pluginFetch'
@@ -29,6 +29,7 @@ const timing = { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hook
 
 const slowRunnerTiming = { ...timing, checks: { ...timing.checks, processMs: 15_000 }, windowMs: 15_000 }
 
+const confirmInstall = vi.fn((_preview: InstallPreview) => Promise.resolve(true))
 let loadBlockList: () => Promise<BlockedPlugin[]>
 
 const create = (change: Partial<PluginTiming> = {}): PluginManager =>
@@ -40,6 +41,7 @@ const create = (change: Partial<PluginTiming> = {}): PluginManager =>
     emit: (name, payload) => events.push({ name, payload }),
     mcpEndpoint: () => null,
     revokeMcp: (id) => revoked.push(id),
+    confirmInstall,
     appVersion: () => Promise.resolve(appVersion),
     loadBlockList: () => loadBlockList(),
     timing: { ...timing, ...change }
@@ -808,12 +810,52 @@ describe('installing after a look', () => {
     expect((await manager.stage(packFolder(folder))).id).toBe('ui-only')
   })
 
+  it('tells a plug-in from the registry apart from a local one', async () => {
+    const archive = packFolder(source('ui-only'))
+    expect((await manager.stage(archive)).source).toBe('local')
+    expect((await manager.stage(archive, { id: 'ui-only', version: '1.0.0' })).source).toBe('registry')
+  })
+
+  it('remembers whether the installed plug-in came from the registry, and names it when another replaces it', async () => {
+    const folder = source('ui-only')
+    const listed = { id: 'ui-only', version: '1.0.0' }
+    await manager.installStaged((await manager.stage(packFolder(folder), listed)).token)
+    expect(info('ui-only').fromRegistry).toBe(true)
+    withManifest(folder, { name: 'Another', author: 'Bo' })
+    const local = await manager.stage(folder)
+    expect(local.installed).toMatchObject({ name: 'UI only', version: '1.0.0' })
+    await manager.installStaged(local.token)
+    expect(info('ui-only')).toMatchObject({ name: 'Another', fromRegistry: false })
+  })
+
+  it('refuses a registry file with another id or version than the listed one', async () => {
+    const archive = packFolder(source('ui-only'))
+    await expect(manager.stage(archive, { id: 'voice', version: '1.0.0' })).rejects.toThrow('The registry lists voice 1.0.0')
+    await expect(manager.stage(archive, { id: 'ui-only', version: '2.0.0' })).rejects.toThrow('contains ui-only 1.0.0')
+    expect(staged()).toEqual([])
+  })
+
+  it('installs a registry plug-in only after the main process confirmed it', async () => {
+    const archive = packFolder(source('ui-only'))
+    const listed = { id: 'ui-only', version: '1.0.0' }
+    confirmInstall.mockClear()
+    confirmInstall.mockResolvedValueOnce(false)
+    const declined = await manager.stage(archive, listed)
+    expect(await manager.installStaged(declined.token)).toBeNull()
+    expect(confirmInstall).toHaveBeenCalledWith(declined)
+    expect(manager.list()).toEqual([])
+    expect(staged()).toEqual([])
+    const accepted = await manager.stage(archive, listed)
+    expect(await manager.installStaged(accepted.token)).toMatchObject({ id: 'ui-only' })
+    expect(confirmInstall).toHaveBeenCalledTimes(2)
+  })
+
   it('removes the unpacked folder when the user cancels, and a token works once', async () => {
     const { token } = await manager.stage(source('fake-hooks'))
     manager.discardStaged(token)
     expect(staged()).toEqual([])
     expect(manager.list()).toEqual([])
-    expect((await manager.installStaged(token)).error).toContain('no longer waiting')
+    expect((await manager.installStaged(token))?.error).toContain('no longer waiting')
     expect(existsSync(join(pluginsDir(), 'fake-hooks'))).toBe(false)
     manager.discardStaged(token)
   })
@@ -896,7 +938,7 @@ describe('installing after a look', () => {
     await manager.install(folder)
     withManifest(folder, { version: '2.0.0', permissions: ['cards', 'network', 'programs'] })
     const preview = await manager.stage(folder)
-    expect(preview.installed).toEqual({ version: '1.0.0', permissions: ['cards'] })
+    expect(preview.installed).toEqual({ name: 'Fake hooks', author: 'Tests', version: '1.0.0', permissions: ['cards'] })
     expect(preview.newPermissions).toEqual(['network', 'programs'])
     expect(info('fake-hooks').version).toBe('1.0.0')
     const result = await manager.installStaged(preview.token)
@@ -992,7 +1034,7 @@ describe('installing after a look', () => {
     const { token } = await manager.stage(source('fake-hooks'))
     expect(staged()).toHaveLength(1)
     await vi.waitFor(() => expect(staged()).toEqual([]))
-    expect((await manager.installStaged(token)).ok).toBe(false)
+    expect((await manager.installStaged(token))?.ok).toBe(false)
   })
 
   it('removes unpacked folders at stop and those left from an earlier run at start', async () => {
@@ -1449,7 +1491,7 @@ describe('blocked plug-ins', () => {
   it('refuses to install it, also when it was blocked after the look', async () => {
     const { token } = await manager.stage(withVersion('1.0.0'))
     await block()
-    expect((await manager.installStaged(token)).error).toContain('It uploads your notes.')
+    expect((await manager.installStaged(token))?.error).toContain('It uploads your notes.')
     await expect(manager.stage(withVersion('1.0.1'))).rejects.toThrow('It uploads your notes.')
     expect(readdirSync(join(dataDir(), 'plugin-staging'))).toEqual([])
     expect(manager.list()).toEqual([])

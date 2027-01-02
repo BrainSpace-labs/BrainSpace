@@ -46,6 +46,7 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   waitingFor: [],
   waitingReason: null,
   neededBy: [],
+  fromRegistry: false,
   menuItems: [],
   themes: [],
   ...over

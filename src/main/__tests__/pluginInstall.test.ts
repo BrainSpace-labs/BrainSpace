@@ -29,6 +29,7 @@ const create = (secrets?: SecretStore): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: () => {},
     mcpEndpoint: () => null,
+    confirmInstall: () => Promise.resolve(true),
     secrets,
     timing: { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 400, requestMs: 3000 }
   })

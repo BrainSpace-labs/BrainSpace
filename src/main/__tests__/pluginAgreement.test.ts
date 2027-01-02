@@ -27,6 +27,7 @@ const create = (): PluginManager =>
     handlers: () => serviceHandlers(service, manager),
     emit: () => {},
     mcpEndpoint: () => null,
+    confirmInstall: () => Promise.resolve(true),
     timing: { checks: { processMs: 15_000, coreMs: 20_000, hookMs: 1000 }, hooks: { notify: 600, filter: 600 }, windowMs: 15_000, requestMs: 3000 }
   })
 
@@ -122,7 +123,7 @@ describe('a plug-in that was copied in', () => {
     const { token } = await manager.review('fake-hooks')
     manager.discardStaged(token)
     expect(existsSync(folder)).toBe(true)
-    expect((await manager.installStaged(token)).ok).toBe(false)
+    expect((await manager.installStaged(token))?.ok).toBe(false)
     expect(info('fake-hooks').status).toBe('unconfirmed')
   })
 

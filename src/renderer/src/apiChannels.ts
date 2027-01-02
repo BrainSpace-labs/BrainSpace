@@ -181,6 +181,8 @@ export function buildApi(call: Call, on: On): BrainSpaceApi {
     pluginUninstall: call('plugin:uninstall'),
     pluginStage: call('plugin:stage'),
     pluginStageFolder: call('plugin:stageFolder'),
+    pluginRegistry: call('plugin:registry'),
+    pluginStageFromRegistry: call('plugin:stageFromRegistry'),
     pluginInstall: call('plugin:install'),
     pluginReview: call('plugin:review'),
     pluginDeveloperMode: call('plugin:developerMode'),

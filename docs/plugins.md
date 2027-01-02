@@ -129,22 +129,34 @@ safeguards:
 
 ### 1.4 Installing, updating and removing
 
-Installing is two steps (`plugin:stage` or `plugin:stageFolder`, then `plugin:install(token)`):
+Installing is two steps (`plugin:stage`, `plugin:stageFolder` or `plugin:stageFromRegistry`, then `plugin:install(token)`):
 
-1. After the user picks a `.bsplugin` file or a folder, the app unpacks it into a staging folder (refusing paths that
+1. After the user picks a `.bsplugin` file, a folder or a plug-in of the registry, the app unpacks it into a staging folder (refusing paths that
    lead outside it, and too many or too large files) and the plug-in manager shows a **confirmation**: name, version,
    author, description, a warning that a plug-in is a program that can do anything the user can do and should only be
    installed from someone they trust (left out when the plug-in is only a script in the sandbox), what it hooks into,
    what it can do in BrainSpace (its enforced permissions, 4.2), what it **declares** that it does on the computer (not
-   checked), and that BrainSpace has not checked it. For an update, what the new version can do and the old one could
+   checked), that BrainSpace has not checked it, and whether it came from the registry or from this computer. For an update, what the new version can do and the old one could
    not is shown as new: its permissions, full access to the app's data when it gains a window module or a script
    that is not checked, and that its script is an ordinary program when the old one had none or ran it in the sandbox. An api 1 version with a script or a window module counts as having all the enforced permissions,
    so an update from there to api 2 does not list them. Nothing of the plug-in has run at this point. If the user
    cancels, `plugin:discardStaged(token)` removes the staging folder.
-2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started.
+2. Only after the user confirms, the plug-in is moved in, checked (section 1.3) and started. For a
+   plug-in from the registry the main process first asks in a system dialog, because a plug-in's window module could call
+   `plugin:install` itself. That dialog (`src/main/pluginConfirm.ts`) shows the plug-in's own text on one line and
+   shortened, and leaves out the warning in the same case as the confirmation.
 
 A new plug-in that fails its checks stays installed but off, with the failed step shown. An update moves the old
 version aside first; if the new version fails its checks, the old one is put back and the user is told.
+
+**The registry.** `src/main/pluginRegistry.ts` reads `registry.json` (`schemaVersion` 2) of
+[plugin-registry](https://github.com/BrainSpace-labs/plugin-registry) each time the user opens **Browse** and again when
+they install, so that a plug-in taken off the list is not installed from an old copy. The `latest` version of each
+plug-in is offered. When it needs a newer app or `api`, or uses an extension point or permission this app does not know,
+the newest older version that fits is offered instead (no prereleases); if none fits, the latest is shown with the reason. The file comes from the plug-in's own
+release (`<repository>/releases/download/…`; an entry with another address is left out), and is refused before unpacking when its size or SHA-256 differs from the registry's, or after
+unpacking when its id or version does.
+`BRAINSPACE_PLUGIN_REGISTRY` sets another address for development, for example a local web server; its files may come from any address.
 
 **Blocked plug-ins.** `src/main/pluginBlockList.ts` loads `blocked.json` of
 [plugin-registry](https://github.com/BrainSpace-labs/plugin-registry) once a day while a plug-in is installed, and
@@ -158,7 +170,8 @@ plug-ins, not one that is renamed on purpose.
 
 ### 1.5 The plug-in manager
 
-`src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings. It lists each plug-in with name, version, author,
+`src/renderer/src/views/Plugins.tsx`, shown in the **Plug-ins** section of Settings, with the tabs **Installed** and **Browse** (the registry,
+`src/renderer/src/components/PluginBrowser.tsx`). **Installed** lists each plug-in with name, version, author,
 description, "Hooks into", what the plug-in can do (its permissions, see 4.2), status (Working, Checking…, Off,
 Turned off: failed its check, **Blocked**, **Waiting for another plug-in**, or **Needs your agreement**, see 1.6),
 an on/off switch, **Reload**, **Uninstall…** (with
@@ -697,7 +710,9 @@ trust. These are the facts behind that sentence.
 - **The question before a deletion guards the MCP tools only** (1.7). It is there for an AI that a plug-in lets use
   BrainSpace, not against a harmful plug-in: a script can still delete with `invoke`, and a window module runs in the
   same window as the dialog and could answer it. A script cannot reach the channel that takes the answer.
-- **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file.
+- **There is no signing and no publisher check.** BrainSpace cannot tell who made a `.bsplugin` file. For a plug-in from
+  the registry it checks that the download is the file the registry lists, so its safety rests on the registry
+  repository and its review, which cannot find everything.
 
 The install confirmation (section 1.4) is there so that nothing of a plug-in runs before the user has seen what it
 declares and has been told to trust the source.
@@ -1228,7 +1243,7 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 | --- | --- |
 | build into `build/plugins/<id>/` and `<id>.bsplugin` | `node plugins/<id>/build.mjs --pack` (`pnpm plugins:build` does it for every plug-in that has a `build.mjs`) |
 | build straight into the running app's data folder (with **Developer mode** on) | `node plugins/<id>/build.mjs data/plugins/<id>` |
-| install | plug-in manager › **Install from file…** (a `.bsplugin`) or **Install from folder…**, then confirm |
+| install | plug-in manager › **Installed** › **Install from file…** (a `.bsplugin`) or **Install from folder…**, then confirm |
 | update | install a newer build of the same id; if it fails its checks, the old version is put back |
 | reload after changing files | with **Developer mode** on, automatic for folders in the data folder (the app looks every 1.5 s and reloads a change that has held still for two looks), or **Reload** in the manager |
 

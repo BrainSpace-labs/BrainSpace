@@ -118,6 +118,7 @@ it('serves what a plug-in manager offers: what its script stores, and not its wi
     handlers: () => ({}),
     emit: () => {},
     mcpEndpoint: () => null,
+    confirmInstall: () => Promise.resolve(true),
     timing: { checks: { processMs: 3000, coreMs: 20_000, hookMs: 1000 } }
   })
   copyFixture('fake-hooks', join(dir, 'plugins'))
