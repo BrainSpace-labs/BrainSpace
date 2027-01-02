@@ -147,6 +147,11 @@ export function dayStart(now: number, rolloverHour: number): number {
   return start.getTime()
 }
 
+function laterDayStart(start: number, days: number, rolloverHour: number): number {
+  const date = new Date(start)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days, rolloverHour).getTime()
+}
+
 function daysBetween(fromMs: number, toMs: number, rolloverHour: number): number {
   return Math.max(Math.round((dayStart(toMs, rolloverHour) - dayStart(fromMs, rolloverHour)) / DAY_MS), 0)
 }
@@ -262,12 +267,10 @@ export function schedulingStates(card: ScheduledCard, now: number, config: DeckC
 /** Epoch ms when a card in `state`, answered at `now`, becomes due. */
 export function dueAt(state: CardState, now: number, config: DeckConfig): number {
   const todayStart = dayStart(now, config.rolloverHour)
-  const secsUntilRollover = Math.trunc((todayStart + DAY_MS - now) / 1000)
+  const secsUntilRollover = Math.trunc((laterDayStart(todayStart, 1, config.rolloverHour) - now) / 1000)
   const kind = maybeAsDays(intervalKind(state), secsUntilRollover)
   if ('inSecs' in kind) return now + kind.inSecs * 1000
-  const due = new Date(todayStart)
-  due.setDate(due.getDate() + kind.inDays)
-  return due.getTime()
+  return laterDayStart(todayStart, kind.inDays, config.rolloverHour)
 }
 
 /** Short label for an answer button, e.g. "10m" or "3d". */
