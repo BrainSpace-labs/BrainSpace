@@ -14,7 +14,7 @@ import { readSpaceDefaults, readSpaces, relocateSpaces, type Space } from '../..
 import { reviseSpace } from '../../shared/spaceAutoSort'
 import { hasSeenWithin } from '../../shared/spaceSeen'
 import { leaveSpace, relocateCalendar } from '../../shared/calendar'
-import { updateCalendar } from './calendarStore'
+import { moveCalendarSpaces } from './calendarStore'
 import { DEFAULT_UNDO_SHORTCUT } from '../../shared/shortcuts'
 import type { PluginStudiedCard } from '../../shared/pluginUi'
 import type { ImportedIntoFolder } from '../../shared/spaceFile'
@@ -188,7 +188,7 @@ export function App() {
       return next
     })
     setFavorites((now) => now.filter((p) => p !== path))
-    updateCalendar((now) => leaveSpace(now, path))
+    moveCalendarSpaces((now) => leaveSpace(now, path))
     notify(`“${noteName(path.split('/').at(-1)!)}” is a folder again`)
   }
   const [deletingSpace, setDeletingSpace] = useState<string | null>(null)
@@ -673,7 +673,7 @@ export function App() {
         ? relocateSpaces(now, from, to)
         : now
     )
-    updateCalendar((now) => relocateCalendar(now, from, to))
+    moveCalendarSpaces((now) => relocateCalendar(now, from, to))
     movePdfStudyPrefs(from, to)
     moveRememberedPlaces(from, to)
     followMove(from, to)
