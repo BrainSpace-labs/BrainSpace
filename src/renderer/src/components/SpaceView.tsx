@@ -1,6 +1,7 @@
 import {
   Ellipsis,
   Link2,
+  Lock,
   LayoutGrid,
   LayoutTemplate,
   Play,
@@ -12,7 +13,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  File,
   GraduationCap,
   Import,
   Upload,
@@ -30,6 +30,7 @@ import {
   Star,
   Trash2,
   Undo2,
+  Users,
   PartyPopper,
   X
 } from 'lucide-react'
@@ -39,12 +40,13 @@ import { isPdfPath } from '../../../shared/pdfs'
 import { decksBelow, findFolderNode, type ContentNode } from '../../../shared/folders'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { useFolderRooms } from '../folderRooms'
-import { notesChanged, onNotesMaybeChanged, unlessSame } from '../noteSession'
+import { notesChanged, onNotesMaybeChanged, onNotesWritten, unlessSame } from '../noteSession'
 import { updateSetting, useSetting } from '../settings'
 import { readImage, shrinkImage } from '../images'
 import { importDropped, splitImportable } from '../importFiles'
 import { countFiles, readDropped, writeDropped, type Dropped, type Failed, type Writer } from '../droppedFiles'
-import { CARRY_TYPE, setActiveCarried } from '../dragItem'
+import { outermost } from '../treeSelection'
+import { CARRY_TYPE, carriedTogether, setActiveCarried } from '../dragItem'
 import { CopyProgress, useCopyProgress } from './CopyProgress'
 import { foldGroups, groupsToFold } from '../../../shared/spaceFold'
 import { changesLayout, describeChange, revert, typingKey } from '../../../shared/spaceUndo'
@@ -75,15 +77,18 @@ import {
   newId,
   newModule,
   decksOfGroup,
+  relocateSpaces,
   unsorted,
+  withPrivate,
   type Space,
   type SpaceDefaults,
   type SpaceGroup,
   type SpaceModule,
   type SpaceModuleKind
 } from '../../../shared/spaces'
+import { pluginName } from '../plugins/report'
 import { PluginBlock, PluginStatsBlocks, usePluginBlocks } from '../plugins/slots'
-import { plural, type Notify } from '../util'
+import { errorMessage, plural, type Notify } from '../util'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
 import styles from '../css/SpaceView.module.css'
 import linkStyles from '../css/LinkBlock.module.css'
@@ -99,11 +104,35 @@ import { isLinkFile, LINK_EXTENSION, linkFileText, suggestedLinkName, webAddress
 import { ImageViewer } from './ImageViewer'
 import { SpaceAddDialog } from './SpaceAddDialog'
 import { SpaceTemplateCards, SpaceTemplateDialog } from './SpaceTemplates'
+import { findJoinLink, isPrivatePath, privateFolderOf, sharedWith } from '../../../shared/sharedSpaces'
 import { applyTemplate, type SpaceTemplate } from '../../../shared/spaceTemplates'
 import { SpaceResizer } from './SpaceResizer'
 import { SpaceSettingsDialog } from './SpaceSettingsDialog'
 import { Markdown } from './Markdown'
+import { MissingPlugin } from './MissingPlugin'
 import { MenuButton, SharedMenuProvider } from './SharedMenu'
+import { ShareSpaceItem, SpaceMembers } from './SharedSpaceEntry'
+import { WorkerMark } from './SpaceActivityEntry'
+import {
+  crossingMessage,
+  isPrivateFolder,
+  leavingTogether,
+  moveOf,
+  nowOnlyForMe,
+  nowShared,
+  ONLY_FOR_ME,
+  placeItems,
+  placeName,
+  placeOf,
+  placePath,
+  preparePlace,
+  SHARE_WITH_EVERYONE,
+  topDeck,
+  useSharedSpaces,
+  withoutPrivate,
+  type PlacedItem
+} from '../sharedSpaces'
+import { PrivateMark, SharedMark } from './PrivateMark'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './shadcn/collapsible'
@@ -148,12 +177,16 @@ const NotePreview = memo(function NotePreview({ path, excerpt }: { path: string;
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    window.api.readNote(path).then(
-      (t) => live && setText(t.slice(0, 1500)),
-      () => live && setText(null)
-    )
+    const read = (): void =>
+      void window.api.readNote(path).then(
+        (t) => live && setText(t.slice(0, 1500)),
+        () => live && setText(null)
+      )
+    read()
+    const off = onNotesWritten(read)
     return () => {
       live = false
+      off()
     }
   }, [path])
   if (text === null) return <p className="muted small">This note is gone.</p>
@@ -261,6 +294,7 @@ export function SpaceView({
   onLimits,
   name,
   nodes,
+  privateFolder,
   decks,
   decksLoaded = false,
   space,
@@ -282,11 +316,14 @@ export function SpaceView({
   onStudyDeck = () => {},
   onStudyFolder = () => {},
   onGraph = () => {},
+  onOpenPlugins,
   onCardsChanged = () => {},
   onDeleteDeck = () => {},
   onExportDeck = () => {},
   onMoved = () => {},
   onImported = () => {},
+  onSyncSettings = () => {},
+  onShowSharedDeck = () => {},
   onOpenDeck,
   onStudy,
   onOpenNote,
@@ -299,6 +336,7 @@ export function SpaceView({
   name: string
   /** What is in the folder. */
   nodes: readonly ContentNode[]
+  privateFolder?: ContentNode
   decks: DeckInfo[]
   decksLoaded?: boolean
   space: Space
@@ -330,6 +368,7 @@ export function SpaceView({
   onStudyFolder?: (path: string, deckIds: number[]) => void
   /** Opens the card graph of the space's decks. */
   onGraph?: (deckIds: number[]) => void
+  onOpenPlugins?: () => void
   /** Cards were changed in a module; the decks' numbers are read again. */
   onCardsChanged?: () => void
   /** Asks to delete a deck, with its cards. */
@@ -340,6 +379,8 @@ export function SpaceView({
   onMoved?: (from: string, to: string | null) => void
   /** A file imported into this space's folder, or one inside it, made this: the app says it and offers the undo. */
   onImported?: (result: ImportedIntoFolder) => void
+  onSyncSettings?: () => void
+  onShowSharedDeck?: (space: string, deck: string) => void
   onOpenDeck: (id: number) => void
   onStudy: (id: number) => void
   onOpenNote: (path: string) => void
@@ -367,9 +408,17 @@ export function SpaceView({
   const [drop, setDrop] = useState<Placement | null>(null)
   const [fresh, setFresh] = useState<string | null>(null)
   const pluginBlocks = usePluginBlocks()
+  const { spaces: sharedSpaces, join, mayLeave, mayRemove } = useSharedSpaces()
+  const mount = sharedWith(sharedSpaces, folder)
+  const role = sharedSpaces.find((one) => one.doc === mount?.doc)?.role
+  const canChoose = mount !== null && role !== 'read'
+  const isHiddenGroup = (group: SpaceGroup | undefined): boolean => mount !== null && group?.private === true
+  const firstOpenGroup = (of: Space): SpaceGroup | undefined => of.groups.find((g) => !isHiddenGroup(g))
+  const privateRoot = privateFolder?.kind === 'folder' ? privateFolder.entry.path : null
+  const reachable = useMemo(() => (privateFolder ? [...nodes, privateFolder] : nodes), [nodes, privateFolder])
   const [adding, setAdding] = useState<{ group: string } | null>(null)
   const [choosingTemplate, setChoosingTemplate] = useState(false)
-  const openAdd = (group?: string): void => setAdding({ group: group ?? space.groups[0]?.id ?? '' })
+  const openAdd = (group?: string): void => setAdding({ group: group ?? firstOpenGroup(space)?.id ?? '' })
 
   /** The files in the space's folder and the folders inside it; null until they are read. */
   const [read, setFiles] = useState<string[] | null>(null)
@@ -378,9 +427,9 @@ export function SpaceView({
   useEffect(() => {
     let live = true
     const look = (): Promise<boolean> =>
-      window.api.noteFiles(folder).then(
-        (list) => {
-          if (live) setFiles(unlessSame<string[] | null>(list.map((f) => f.path)))
+      Promise.all([folder, ...(privateRoot ? [privateRoot] : [])].map((path) => window.api.noteFiles(path))).then(
+        (lists) => {
+          if (live) setFiles(unlessSame<string[] | null>(lists.flat().map((f) => f.path)))
           return true
         },
         () => {
@@ -394,20 +443,19 @@ export function SpaceView({
       live = false
       stop()
     }
-  }, [folder, filesVersion])
-  /** Whether what a module shows is still there; a module of something deleted or moved away is left out. */
+  }, [folder, privateRoot, filesVersion])
   /** What was sent to the Trash: hidden at once, until the folder is read again without it. */
   const [leaving, setLeaving] = useState<readonly string[]>([])
   const isLeaving = (path: string): boolean => leaving.some((gone) => isWithin(path, gone))
   useEffect(() => {
-    const shown = (path: string): boolean => (read ?? []).some((f) => isWithin(f, path)) || hasNote(nodes, path) || !!findFolderNode(nodes, path)
+    const shown = (path: string): boolean => (read ?? []).some((f) => isWithin(f, path)) || hasNote(reachable, path) || !!findFolderNode(reachable, path)
     setLeaving((now) => (now.every(shown) ? now : now.filter(shown)))
-  }, [read, nodes])
+  }, [read, reachable])
   const present = (m: SpaceModule): boolean => {
     if ('path' in m && isLeaving(m.path)) return false
     if (m.kind === 'deck') return decks.some((d) => d.id === m.deckId)
-    if (m.kind === 'folder') return !!findFolderNode(nodes, m.path)
-    if (m.kind === 'note') return hasNote(nodes, m.path)
+    if (m.kind === 'folder') return !!findFolderNode(reachable, m.path)
+    if (m.kind === 'note') return hasNote(reachable, m.path)
     if (m.kind === 'file') return read === null || files.includes(m.path)
     return true
   }
@@ -469,6 +517,11 @@ export function SpaceView({
    * Runs a change of files and of the space as one step of the history, named by `label` from its result (null:
    * nothing happened). `also` adds how a change of files is taken back. Inside another such change it is part of it.
    */
+  const takeBack = async (steps: readonly Step[]): Promise<void> => {
+    const failed: unknown[] = []
+    for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
+    if (failed.length) throw failed[0]
+  }
   const asOneStep = async <T,>(label: (result: T) => string | null, work: (also: (step: Step) => void) => Promise<T> | T): Promise<T> => {
     const outer = batch.current
     const steps: Step[] = outer ?? []
@@ -485,15 +538,26 @@ export function SpaceView({
           pushUndo({
             label: named,
             space: folder,
-            undo: async () => {
-              const failed: unknown[] = []
-              for (const step of [...steps].reverse()) await Promise.resolve(step()).catch((e: unknown) => failed.push(e))
-              if (failed.length) throw failed[0]
-            }
+            undo: () => takeBack(steps)
           })
       }
     }
   }
+  const allOrNothing = (label: string, work: () => Promise<boolean>): Promise<boolean> =>
+    asOneStep(
+      (isDone) => (isDone ? label : null),
+      async () => {
+        const steps = batch.current ?? []
+        const start = steps.length
+        let isDone = false
+        try {
+          isDone = await work()
+          return isDone
+        } finally {
+          if (!isDone) await takeBack(steps.splice(start))
+        }
+      }
+    )
   const latest = useLatestUndo()
   /** What the Undo button takes back: the newest change, when it was made here or offered by a toast. */
   const latestChange = latest && (latest.space === undefined || latest.space === folder) ? latest : undefined
@@ -519,9 +583,10 @@ export function SpaceView({
   }
   const removeModule = (id: string): void => setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.filter((m) => m.id !== id) })))
   const firstGroup = (of: Space = space): { space: Space; id: string } => {
-    if (of.groups.length) return { space: of, id: of.groups[0].id }
+    const open = firstOpenGroup(of)
+    if (open) return { space: of, id: open.id }
     const group = newGroup('Things')
-    return { space: { ...of, groups: [group] }, id: group.id }
+    return { space: { ...of, groups: [...of.groups, group] }, id: group.id }
   }
   /** Puts modules into a group before a module of it, else at its end; into the first group when it is gone. */
   const insertModules = (modules: SpaceModule[], place: { group?: string; before?: string }): void => {
@@ -541,7 +606,7 @@ export function SpaceView({
     setTimeout(() => setFresh((now) => (now === module.id ? null : now)), 700)
   }
   /** A module of the unsorted group, kept in a group. */
-  const keep = (module: SpaceModule, group: string): void => add(module, group)
+  const keep = (module: SpaceModule, group: string): void => void withinGroup([module], group, () => add(module, group))
   const moveGroup = (id: string, by: -1 | 1): void =>
     setGroups((all) => {
       const at = all.findIndex((g) => g.id === id)
@@ -555,11 +620,10 @@ export function SpaceView({
   // --- moving what is in the space: drag a deck, note, file or folder onto a folder to put it there, or onto
   // another deck, note or file to put both into a new folder, as apps on a phone
 
-  const CARRY = CARRY_TYPE
   const [over, setOver] = useState<string | null>(null)
   /** The module being carried, drawn faded where it was. */
   const [lifted, setLifted] = useState<string | null>(null)
-  const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY)
+  const carrying = (e: DragEvent): boolean => [...e.dataTransfer.types].includes(CARRY_TYPE)
   const carry = (item: Carried) => ({
     draggable: true,
     onDragEnd: (): void => {
@@ -570,7 +634,7 @@ export function SpaceView({
       e.stopPropagation()
       setActiveCarried(item)
       e.dataTransfer.effectAllowed = 'copyMove'
-      e.dataTransfer.setData(CARRY, JSON.stringify(item))
+      e.dataTransfer.setData(CARRY_TYPE, JSON.stringify(item))
       // the whole module, not just its body, hangs under the pointer
       const module = e.currentTarget.closest<HTMLElement>('[data-module]') ?? e.currentTarget
       const box = module.getBoundingClientRect()
@@ -599,7 +663,7 @@ export function SpaceView({
       e.preventDefault()
       e.stopPropagation()
       setOver(null)
-      void land(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried)
+      void land(JSON.parse(e.dataTransfer.getData(CARRY_TYPE)) as Carried)
     }
   })
   const moved = (): void => {
@@ -614,15 +678,41 @@ export function SpaceView({
   }
   const carriedName = (item: Carried): string =>
     item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'the deck') : item.kind === 'image' ? 'the picture' : nameOf(item.path)
+  const isPrivatePicture = (item: Carried): boolean =>
+    item.kind === 'image' && known.current.groups.some((g) => g.modules.some((m) => m.id === item.id && isOnlyForMe(m, g)))
+  const mayDrop = (items: readonly Carried[], into: string): Promise<boolean> => {
+    if (mount && items.some(isPrivatePicture)) return mayLeave({ name: 'the picture', from: `${privateFolderOf(mount.path)}/picture`, to: into })
+    return mayLeave(leavingTogether(sharedSpaces, decks, items, into, carriedName))
+  }
+  const dropInto = async (item: Carried, into: string): Promise<void> => {
+    const items = carriedTogether(item)
+    if (!(await mayDrop(items, into))) return
+    const from = items.map((one) => placeOf(decks, one))
+    const say = (moved: number): void => {
+      const message = moved === items.length ? crossingMessage(sharedSpaces, moved === 1 ? carriedName(item) : moved, from, into) : null
+      if (message) notify(message)
+    }
+    if (items.length === 1) return say((await moveInto(item, into)) ? 1 : 0)
+    say(
+      await asOneStep(
+        (moved) => (moved ? `Moved ${plural(moved, 'item')} into “${nameOf(into)}”` : null),
+        async () => {
+          let moved = 0
+          for (const one of items) if (await moveInto(one, into)) moved++
+          return moved
+        }
+      )
+    )
+  }
   /** Puts a deck, note, file or folder into a folder. */
-  const moveInto = (item: Carried, into: string): Promise<Carried | null> =>
+  const moveInto = (item: Carried, into: string, staysOnPage = false): Promise<Carried | null> =>
     asOneStep(
       (done) => (done && done !== item ? `Moved “${carriedName(item)}” into “${nameOf(into)}”` : null),
       async (also): Promise<Carried | null> => {
         // what goes into a folder is shown in that folder's module from now on: its own module in the space goes
         const own = (m: SpaceModule): boolean => showsItem(m, item)
         const before = known.current
-        const hadModule = into !== folder && before.groups.some((g) => g.modules.some(own))
+        const hadModule = !staysOnPage && into !== folder && before.groups.some((g) => g.modules.some(own))
         if (hadModule) change({ ...before, groups: before.groups.map((g) => ({ ...g, modules: g.modules.filter((m) => !own(m)) })) })
         const undo = (): void => {
           if (hadModule) change(before)
@@ -651,7 +741,7 @@ export function SpaceView({
             moved()
             return { ...item }
           } else {
-            if (item.path === into || isWithin(into, item.path)) {
+            if (item.path === into || isWithin(into, item.path) || isPrivateFolder(sharedSpaces, item.path)) {
               undo()
               return null
             }
@@ -666,12 +756,13 @@ export function SpaceView({
               moved()
             })
             onMoved(item.path, to)
+            known.current = relocateSpaces({ '': known.current }, item.path, to)['']
             moved()
             return { ...item, path: to }
           }
         } catch (e) {
           undo()
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return null
         }
       }
@@ -681,25 +772,39 @@ export function SpaceView({
    * it was dropped; one that has a module in the space already is only moved there.
    */
   const placeInSpace = async (item: Carried, place: { group?: string; before?: string }): Promise<void> => {
-    const existing = known.current.groups.flatMap((g) => g.modules).find((m) => showsItem(m, item))
-    if (existing && place.group) {
-      change(moveModule(known.current, existing.id, { group: place.group, before: place.before }))
-      return
+    const items = carriedTogether(item)
+    const moduleOf = (one: Carried): SpaceModule | undefined => (place.group ? known.current.groups.flatMap((g) => g.modules).find((m) => showsItem(m, one)) : undefined)
+    const arriving = items.filter((one) => !moduleOf(one))
+    const home = homeOf(place.group)
+    if (arriving.length && !(await mayDrop(arriving, home ? home.folder : folder))) return
+    const placeOne = async (one: Carried): Promise<boolean> => {
+      const existing = moduleOf(one)
+      if (existing && place.group) {
+        await moveWidget(existing.id, { group: place.group, before: place.before })
+        return false
+      }
+      const here = await moveInto(one, await prepared(home), true)
+      if (!here || here.kind === 'image' || !place.group) return here !== null
+      const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
+      insertModules([module], place)
+      return true
     }
-    await asOneStep(
-      (done) => (done ? `Moved “${carriedName(item)}” into the space` : null),
+    if (!arriving.length && items.length === 1) return void (await placeOne(item))
+    const message = home && arriving.length === items.length ? crossingMessage(sharedSpaces, items.length === 1 ? carriedName(item) : items.length, items.map((one) => placeOf(decks, one)), home.folder) : null
+    const placed = await asOneStep(
+      (moved) => (moved ? `Moved ${items.length === 1 ? `“${carriedName(item)}”` : plural(moved, 'item')} into the space` : null),
       async () => {
-        const here = await moveInto(item, folder)
-        if (!here || here.kind === 'image' || !place.group) return here !== null
-        const module = newModule(here.kind === 'deck' ? { kind: 'deck', deckId: here.id } : { kind: here.kind, path: here.path })
-        insertModules([module], place)
-        return true
+        let moved = 0
+        for (const one of items) if (await placeOne(one)) moved++
+        return moved
       }
     )
+    if (message && placed === items.length) notify(message)
   }
   /** Puts two things into a new folder next to the one they were dropped on. */
-  const combine = async (item: Carried, target: Carried, where: string): Promise<void> => {
-    if (sameItem(item, target)) return
+  const combine = async (item: Carried, target: Carried, near: string): Promise<void> => {
+    const where = isPrivatePicture(target) ? await prepared(privateHome) : near
+    if (sameItem(item, target) || !(await mayDrop([item, target], where))) return
     await asOneStep<string | null>(
       (made) => made && `Put “${carriedName(target)}” and “${carriedName(item)}” into “${nameOf(made)}”`,
       async (also): Promise<string | null> => {
@@ -732,7 +837,7 @@ export function SpaceView({
           notify(`Put both into “${made.split('/').at(-1)}”; rename it in the sidebar`)
           return made
         } catch (e) {
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return null
         }
       }
@@ -744,6 +849,121 @@ export function SpaceView({
     if (next === known.current) return notify(`This space already has everything from “${template.name}”`)
     await asOneStep(() => `Applied the template “${template.name}”`, () => change(next))
   }
+  const privateHome = mount && { label: ONLY_FOR_ME, folder: privateFolderOf(mount.path), space: mount.path }
+  const homeOf = (group: string | undefined): typeof privateHome => (isHiddenGroup(known.current.groups.find((g) => g.id === group)) ? privateHome : null)
+  const prepared = (home: typeof privateHome): Promise<string> => (home ? preparePlace(home) : Promise.resolve(folder))
+  const placedItem = (item: Exclude<Carried, { kind: 'image' }>): PlacedItem => (item.kind === 'deck' ? { kind: 'deck', folder: decks.find((d) => d.id === item.id)?.folderPath ?? null } : item)
+  const itemOf = (m: SpaceModule): Exclude<Carried, { kind: 'image' }> | null =>
+    m.kind === 'deck' ? { kind: 'deck', id: m.deckId } : m.kind === 'note' || m.kind === 'file' || m.kind === 'folder' ? { kind: m.kind, path: m.path } : null
+  const isKeptItem = (item: Carried): boolean => isPrivatePath(sharedSpaces, placeOf(decks, item) ?? '')
+  const isKeptContent = (m: SpaceModule): boolean => {
+    const item = itemOf(m)
+    return item !== null && isKeptItem(item)
+  }
+  const isSharedItem = (item: Carried): boolean => sharedWith(sharedSpaces, placeOf(decks, item) ?? '') !== null
+  const isSharedContent = (m: SpaceModule): boolean => {
+    const item = itemOf(m)
+    return item !== null && isSharedItem(item)
+  }
+  const isMeantForMe = (m: SpaceModule, group: SpaceGroup): boolean => mount !== null && (group.private === true || m.private === true)
+  const isOnlyForMe = (m: SpaceModule, group: SpaceGroup): boolean => isKeptContent(m) || (isMeantForMe(m, group) && !isSharedContent(m))
+  const markModule = (id: string, isPrivate: boolean): void =>
+    setGroups((all) => all.map((g) => ({ ...g, modules: g.modules.map((m) => (m.id === id && (m.private === true) !== isPrivate ? withPrivate(m, isPrivate) : m)) })))
+  const markGroup = (id: string, isPrivate: boolean): void => setGroups((all) => all.map((g) => (g.id === id ? withPrivate(g, isPrivate) : g)))
+
+  const tellChoice = (what: string, isPrivate: boolean): void => notify(isPrivate ? nowOnlyForMe(what, role !== 'read') : nowShared(what))
+  const choiceLabel = (what: string, isPrivate: boolean): string => `Made “${what}” ${isPrivate ? 'only for me' : 'shared'}`
+  const choosing = async (what: string, isPrivate: boolean, work: () => Promise<boolean>): Promise<void> => {
+    try {
+      const done = await allOrNothing(choiceLabel(what, isPrivate), work)
+      if (done) tellChoice(what, isPrivate)
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
+  }
+  const itemsOf = (modules: readonly SpaceModule[]): Exclude<Carried, { kind: 'image' }>[] => outermost(modules.map(itemOf).filter((item) => item !== null), decks)
+  const refuses = (modules: readonly SpaceModule[]): boolean => {
+    const stuck = itemsOf(modules).find((item) => isSharedItem(item) && moveOf(sharedSpaces, placedItem(item)) === null)
+    if (!stuck) return false
+    const above = stuck.kind === 'deck' ? topDeck(decks, stuck.id) : undefined
+    notify(above ? `“${carriedName(stuck)}” goes with the deck above it. Make “${above.name}” only for you first.` : `“${carriedName(stuck)}” is the shared space itself and stays shared`, 'error')
+    return true
+  }
+  const contentsOf = (modules: readonly SpaceModule[], areKept: boolean): Exclude<Carried, { kind: 'image' }>[] =>
+    itemsOf(modules).filter((item) => isKeptItem(item) === areKept && moveOf(sharedSpaces, placedItem(item)) !== null)
+  const moveAll = async (items: readonly Carried[], into: string): Promise<boolean> => {
+    let isDone = true
+    for (const item of items) if (!(await moveInto(item, into, true))) isDone = false
+    return isDone
+  }
+  const keepContents = async (modules: readonly SpaceModule[]): Promise<boolean> => {
+    const items = contentsOf(modules, false)
+    return items.length === 0 || moveAll(items, await prepared(privateHome))
+  }
+  const withinGroup = async (modules: readonly SpaceModule[], group: string, work: () => void): Promise<void> => {
+    if (!isHiddenGroup(known.current.groups.find((g) => g.id === group))) return work()
+    const shared = modules.filter((m) => !m.private && !isKeptContent(m))
+    if (refuses(shared)) return
+    const label = modules.length === 1 ? `Moved “${titleOf(modules[0])}”` : `Added ${plural(modules.length, 'widget')}`
+    try {
+      const isDone = await allOrNothing(label, () => {
+        work()
+        return keepContents(shared)
+      })
+      if (isDone && shared.length > 0) notify(nowOnlyForMe(shared.length === 1 ? titleOf(shared[0]) : shared.length, role !== 'read'))
+    } catch (e) {
+      notify(errorMessage(e), 'error')
+    }
+  }
+  const chooseForGroup = (group: SpaceGroup): void => {
+    const isPrivate = !group.private
+    const title = group.title || 'Untitled group'
+    if (isPrivate && refuses(group.modules)) return
+    void choosing(title, isPrivate, async () => {
+      const kept = group.modules.filter((m) => !m.private && isKeptContent(m))
+      if (isPrivate) {
+        for (const m of kept) markModule(m.id, true)
+        markGroup(group.id, true)
+        return keepContents(group.modules)
+      }
+      markGroup(group.id, false)
+      return moveAll(contentsOf(kept, true), folder)
+    })
+  }
+  const placeContent = (item: Exclude<Carried, { kind: 'image' }>, m?: SpaceModule): MenuItem[] => {
+    const isPrivate = !isKeptItem(item)
+    const name = carriedName(item)
+    return placeItems(sharedSpaces, placedItem(item), notify, (into) =>
+      choosing(name, isPrivate, async () => {
+        const target = mount && !isPrivate ? folder : into
+        if (!(await moveInto(item, target, mount !== null || isWithin(target, folder)))) return false
+        if (m?.private && !isPrivate) markModule(m.id, false)
+        return true
+      })
+    )
+  }
+  const placeModule = (m: SpaceModule): MenuItem[] => {
+    const group = known.current.groups.find((g) => g.modules.some((one) => one.id === m.id))
+    const item = itemOf(m)
+    if (isHiddenGroup(group)) return item && isSharedItem(item) ? placeContent(item, m) : []
+    if (item && !(m.private && !isKeptItem(item))) {
+      const items = placeContent(item, m)
+      const isInSpace = sharedWith(sharedSpaces, placeOf(decks, item) ?? '')?.doc === mount?.doc
+      if (items.length || isInSpace || isKeptItem(item)) return items
+    }
+    if (!canChoose || isLoose(m)) return []
+    const isPrivate = !m.private
+    return [[isPrivate ? ONLY_FOR_ME : SHARE_WITH_EVERYONE, () => void choosing(titleOf(m), isPrivate, () => Promise.resolve(markModule(m.id, isPrivate)).then(() => true))]]
+  }
+  const placeItem = (item: Exclude<Carried, { kind: 'image' }>): MenuItem[] => placeContent(item)
+  const choiceEntries = (items: readonly MenuItem[]): ReactNode =>
+    items.map(([label, choose]) => (
+      <DropdownMenuItem key={label} onSelect={choose}>
+        {label === ONLY_FOR_ME ? <Lock /> : <Users />} {label}
+      </DropdownMenuItem>
+    ))
+  const groupChoice = (group: SpaceGroup): MenuItem[] =>
+    canChoose ? [[group.private ? SHARE_WITH_EVERYONE : ONLY_FOR_ME, () => chooseForGroup(group)]] : []
   const context = useContextMenu()
   const rowKey = (n: ContentNode): string => (n.kind === 'deck' ? `on:d${n.deck.id}` : `in:${n.entry.path}`)
   const newMenu = (where: string): MenuItem[] => [
@@ -786,7 +1006,7 @@ export function SpaceView({
           setCreating(null)
           return true
         } catch (e) {
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return false
         }
       }
@@ -799,10 +1019,10 @@ export function SpaceView({
       (made) => (made ? `Made the ${kind} “${name}”` : null),
       async (also) => {
         try {
-          add(await makeThing(kind, name, folder, also), group)
+          add(await makeThing(kind, name, await prepared(homeOf(group)), also), group)
           return true
         } catch (e) {
-          notify(e instanceof Error ? e.message : String(e), 'error')
+          notify(errorMessage(e), 'error')
           return false
         }
       }
@@ -810,7 +1030,9 @@ export function SpaceView({
   }
 
   const newNote = async (group?: string): Promise<void> => {
-    const taken = new Set(nodes.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
+    const home = homeOf(group)
+    const beside = home ? (findFolderNode(reachable, home.folder)?.children ?? []) : nodes
+    const taken = new Set(beside.filter((n) => n.kind === 'note').map((n) => n.entry.name.toLowerCase()))
     let title = 'New note'
     for (let n = 2; taken.has(title.toLowerCase()); n++) title = `New note ${n}`
     await make('note', title, group)
@@ -819,7 +1041,7 @@ export function SpaceView({
   /** Copies chosen files (slides, PDFs, …) into the space's folder and adds a module for each. */
   const addFiles = async (group?: string): Promise<void> => {
     try {
-      const paths = await window.api.addNoteFiles(folder)
+      const paths = await window.api.addNoteFiles(await prepared(homeOf(group)))
       if (!paths.length) return
       notesChanged()
       setFilesVersion((v) => v + 1)
@@ -835,7 +1057,7 @@ export function SpaceView({
       )
       setFiles((now) => [...(now ?? []), ...paths])
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
     }
   }
 
@@ -902,7 +1124,7 @@ export function SpaceView({
   }, [])
 
   /** Writes a dropped file into a folder of the notes folder; returns its path. */
-  const writeBytes = async (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
+  const writeBytes = (into: string, name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> =>
     window.api.saveNoteFile(into, name, new Blob([bytes]))
   const writer: Writer = { createFolder: (parent, name) => window.api.createNoteFolder(parent, name), saveFile: (into, name, file) => window.api.saveNoteFile(into, name, file) }
   const { copying, start: startCopy } = useCopyProgress()
@@ -924,14 +1146,14 @@ export function SpaceView({
     // deck files, space files and Anki packages are imported, where they were dropped; the rest is copied
     const { imports, rest: dropped } = splitImportable(all)
     if (imports.length) {
-      await importDropped(imports, place.into ?? folder, onImported, notify)
+      await importDropped(imports, place.into ?? (await prepared(homeOf(place.group))), onImported, notify)
       if (!dropped.length) return
     }
     let items: Dropped[]
     try {
       items = await readDropped(dropped)
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
       return
     }
     if (!items.length) return
@@ -959,18 +1181,19 @@ export function SpaceView({
       }
       const modules: SpaceModule[] = []
       const copied: string[] = []
+      const home = await prepared(homeOf(place.group))
       for (const item of items) {
         if (item.kind === 'file' && item.file.type.startsWith('image/')) {
           try {
             const image = await shrinkImage(await readImage(item.file), 2400)
             modules.push(newModule({ kind: 'image', image: await window.api.saveImage(image.name, image.data), size: 'medium' }))
           } catch (e) {
-            failed.push({ name: item.name, error: e instanceof Error ? e.message : String(e) })
+            failed.push({ name: item.name, error: errorMessage(e) })
           }
           copy.step(1)
           continue
         }
-        const path = await writeDropped(item, folder, writer, copy.step, failed)
+        const path = await writeDropped(item, home, writer, copy.step, failed)
         if (path === null) continue
         copied.push(path)
         const kind = item.kind === 'folder' ? 'folder' : path.toLowerCase().endsWith('.md') ? 'note' : 'file'
@@ -1014,9 +1237,15 @@ export function SpaceView({
   const pasteAt = useRef<(e: ClipboardEvent) => void>(() => {})
   pasteAt.current = (e) => {
     const at = pointer.current
-    if (!at || (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor')) return
     const files = [...(e.clipboardData?.files ?? [])]
     const text = e.clipboardData?.getData('text/plain').trim() ?? ''
+    const joinLink = files.length ? null : findJoinLink(text)
+    if (joinLink) {
+      e.preventDefault()
+      return join(joinLink)
+    }
+    if (!at) return
     const url = !files.length && /^(https?:\/\/|www\.)\S+$/i.test(text) ? (webAddress(text)?.href ?? null) : null
     if (!files.length && !url) return
     e.preventDefault()
@@ -1054,18 +1283,29 @@ export function SpaceView({
       notesChanged()
       notify(`Put the link into “${nameOf(into)}”`)
     } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
     }
   }
 
-  const moveWidget = (id: string, place: Placement): void => {
+  const moveWidget = async (id: string, place: Placement): Promise<void> => {
     const current = known.current
     const fromLoose = loose.find((m) => m.id === id)
     const kept = fromLoose && { ...fromLoose, id: newId(), collapsed: false }
     const start = kept ? { ...current, groups: current.groups.map((g) => (g.id === place.group ? { ...g, modules: [...g.modules, kept] } : g)) } : current
     const next = moveModule(start, kept?.id ?? id, place)
     if (!kept && (next === current || !changesLayout(current, next))) return
-    change({ ...next, groups: next.groups.map((g) => g.id === place.group && g.collapsed ? { ...g, collapsed: false } : g) })
+    const apply = (): void => change({ ...next, groups: next.groups.map((g) => g.id === place.group && g.collapsed ? { ...g, collapsed: false } : g) })
+    const from = current.groups.find((g) => g.modules.some((m) => m.id === id))
+    if (from?.id === place.group) return apply()
+    const module = kept ?? from?.modules.find((m) => m.id === id)
+    if (!module) return apply()
+    if (isHiddenGroup(from)) {
+      apply()
+      const target = next.groups.find((g) => g.id === place.group)
+      if (target && !isOnlyForMe(module, target)) tellChoice(titleOf(module), false)
+      return
+    }
+    await withinGroup([module], place.group, apply)
   }
 
   const groupDropProps = (group: string) => ({
@@ -1085,7 +1325,7 @@ export function SpaceView({
       if (!dragged) return
       e.preventDefault()
       e.stopPropagation()
-      moveWidget(dragged, widgetPlacement(e, group))
+      void moveWidget(dragged, widgetPlacement(e, group))
       endDrag()
     }
   })
@@ -1097,6 +1337,12 @@ export function SpaceView({
     const next = modules[index + 1]
     return (
       <>
+        {m.kind === 'plugin' && (
+          <>
+            <DropdownMenuLabel>Plug-in: {pluginName(m.pluginId)}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+          </>
+        )}
         {editable(m) && editingModule !== m.id && (
           <>
             <DropdownMenuItem onSelect={() => setEditingModule(m.id)}>
@@ -1120,18 +1366,19 @@ export function SpaceView({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!previous} onSelect={() => moveWidget(m.id, { group: group.id, before: previous.id })}>
+        <DropdownMenuItem disabled={!previous} onSelect={() => void moveWidget(m.id, { group: group.id, before: previous.id })}>
           <ArrowUp /> Move earlier
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!next} onSelect={() => moveWidget(m.id, { group: group.id, after: next.id })}>
+        <DropdownMenuItem disabled={!next} onSelect={() => void moveWidget(m.id, { group: group.id, after: next.id })}>
           <ArrowDown /> Move later
         </DropdownMenuItem>
         {space.groups.filter((g) => g.id !== group.id).map((g) => (
-          <DropdownMenuItem key={g.id} onSelect={() => moveWidget(m.id, { group: g.id })}>
+          <DropdownMenuItem key={g.id} onSelect={() => void moveWidget(m.id, { group: g.id })}>
             Move to {g.title || 'Untitled group'}
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        {choiceEntries(placeModule(m))}
         <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) })}>
           <Trash2 /> Remove widget
         </DropdownMenuItem>
@@ -1151,7 +1398,7 @@ export function SpaceView({
       return { className: classes(`on:${m.path}`), ...carry(target), ...landing(`on:${m.path}`, (item) => combine(item, target, parentPath(m.path))) }
     }
     // a folder module takes what is dropped on it, header too
-    if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => moveInto(item, m.path)) }
+    if (m.kind === 'folder') return { className: classes(`in:${m.path}`), ...carry({ kind: 'folder', path: m.path }), ...landing(`in:${m.path}`, (item) => dropInto(item, m.path)) }
     // a picture of the space: carried, or dropped on, it becomes a file in the folder it goes into
     if (m.kind === 'image' && m.image) {
       const picture: Carried = { kind: 'image', id: m.id, image: m.image }
@@ -1165,11 +1412,11 @@ export function SpaceView({
     const takeOut: MenuItem = [`Remove “${titleOf(m)}” from the space…`, () => setTrashing({ kind: 'module', id: m.id, title: titleOf(m) }), true]
     switch (m.kind) {
       case 'note':
-        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], ['Save a copy…', () => saveCopy(m.path)], trashItem(m.path, 'note')]
+        return [['Open', () => onOpenNote(m.path)], ['Show in folder', () => void window.api.revealNote(m.path)], ['Save a copy…', () => saveCopy(m.path)], ...placeModule(m), trashItem(m.path, 'note')]
       case 'file':
-        return fileMenu(m.path)
+        return fileMenu(m.path, placeModule(m))
       case 'folder':
-        return [['Open', () => onOpenFolder(m.path)], ...folderMenu(m.path)]
+        return [['Open', () => onOpenFolder(m.path)], ...folderMenu(m.path, placeModule(m))]
       case 'deck': {
         const deck = decks.find((d) => d.id === m.deckId)
         return deck
@@ -1177,21 +1424,20 @@ export function SpaceView({
               ['Open', () => onOpenDeck(deck.id)],
               ['Study', () => onStudy(deck.id)],
               ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
+              ...placeModule(m),
               ['Remove from the space', () => removeModule(m.id)],
               ['Delete deck…', () => onDeleteDeck(deck), true]
             ]
-          : [takeOut]
+          : [...placeModule(m), takeOut]
       }
       default:
-        return [takeOut]
+        return [...placeModule(m), takeOut]
     }
   }
 
   /** The folders folded open inside folder modules. */
   // kept in the settings, so a space opens as it was left
-  const [openFolderList, setOpenFolders] = useSetting('spaceOpenFolders', (stored: unknown): string[] =>
-    Array.isArray(stored) ? stored.filter((p): p is string => typeof p === 'string') : []
-  )
+  const [openFolderList, setOpenFolders] = useSetting('spaceOpenFolders', readStrings)
   const openFolders = new Set(openFolderList)
   const toggleFolder = (path: string): void => setOpenFolders((now) => (now.includes(path) ? now.filter((p) => p !== path) : [...now, path]))
   /** The decks, folders, notes and files of a folder in a folder module; folders fold open in place. */
@@ -1203,13 +1449,15 @@ export function SpaceView({
                     <div
                       className={`${styles.folderRow} ${over === `on:${n.entry.path}` ? styles.over : ''}`}
                       {...carry({ kind: 'note', path: n.entry.path })}
-                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], trashItem(n.entry.path, 'note')])}
+                      onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(n.entry.path)], ...placeItem({ kind: 'note', path: n.entry.path }), trashItem(n.entry.path, 'note')])}
                       {...landing(`on:${n.entry.path}`, (item) => combine(item, { kind: 'note', path: n.entry.path }, inPath))}
                     >
                       <span />
-                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={n.entry.path} onClick={() => onOpenNote(n.entry.path)}>
+                      <Button variant="ghost" size="sm" className={styles.folderDeck} title={placePath(sharedSpaces, n.entry.path)} onClick={() => onOpenNote(n.entry.path)}>
                         <FileText /> <span>{n.entry.name}</span>
                       </Button>
+                      {isKeptItem({ kind: 'note', path: n.entry.path }) && <PrivateMark />}
+                      {sharedSpaces.length > 0 && <WorkerMark path={n.entry.path} />}
                     </div>
                   </li>
                 ) : (
@@ -1227,6 +1475,7 @@ export function SpaceView({
                                 ['Open', () => onOpenDeck(n.deck.id)],
                                 ['Study', () => onStudy(n.deck.id)],
                                 ['Export deck file (.bsdeck)…', () => onExportDeck(n.deck)],
+                                ...placeItem({ kind: 'deck', id: n.deck.id }),
                                 ['Delete deck…', () => onDeleteDeck(n.deck), true]
                               ]
                             : folderMenu(n.entry.path)
@@ -1234,7 +1483,7 @@ export function SpaceView({
                       }}
                       {...(n.kind === 'deck'
                         ? landing(rowKey(n), (item) => combine(item, { kind: 'deck', id: n.deck.id }, inPath))
-                        : landing(rowKey(n), (item) => moveInto(item, n.entry.path)))}
+                        : landing(rowKey(n), (item) => dropInto(item, n.entry.path)))}
                     >
                     {n.kind === 'deck' ? (
                       <DeckToggle deck={n.deck} open={openDecks.isOpen(n.deck.id)} onToggle={() => openDecks.toggle(n.deck.id)} />
@@ -1255,12 +1504,14 @@ export function SpaceView({
                       variant="ghost"
                       size="sm"
                       className={styles.folderDeck}
-                      title={n.kind === 'deck' ? n.deck.name : n.entry.path}
+                      title={n.kind === 'deck' ? n.deck.name : placePath(sharedSpaces, n.entry.path)}
                       onClick={() => (n.kind === 'deck' ? onOpenDeck(n.deck.id) : spaceFolders?.has(n.entry.path) ? onOpenFolder(n.entry.path) : toggleFolder(n.entry.path))}
                     >
                       {n.kind === 'deck' ? <Layers /> : spaceFolders?.has(n.entry.path) ? <SpaceIcon path={n.entry.path} /> : <Folder />}
                       <span>{n.kind === 'deck' ? n.deck.name : n.entry.name}</span>
                     </Button>
+                    {isKeptItem(n.kind === 'deck' ? { kind: 'deck', id: n.deck.id } : { kind: 'folder', path: n.entry.path }) && <PrivateMark />}
+                    {sharedSpaces.length > 0 && n.kind === 'deck' && <WorkerMark deckId={n.deck.id} />}
                     {studyButton(n)}
                     </div>
                     {n.kind === 'deck' && openDecks.isOpen(n.deck.id) && (
@@ -1295,19 +1546,21 @@ export function SpaceView({
                         {isLinkFile(path) ? <Link2 className={styles.rowFileIcon} /> : <FileIcon path={path} className={styles.rowFileIcon} />}{' '}
                         <span>{isLinkFile(path) ? nameOf(path).replace(/\.url$/i, '') : path.split('/').at(-1)}</span>
                       </Button>
+                      {isKeptItem({ kind: 'file', path }) && <PrivateMark />}
+                      {sharedSpaces.length > 0 && <WorkerMark path={path} />}
                     </div>
                   </li>
                 ))}
     </>
   )
 
-  /** Moves a note, file or folder to the Trash and takes its modules out of the space; decks in it stay. */
   /**
    * Moves a note, file or folder to the Trash and takes its modules out of the space, as one step of the undo
    * history: undo puts it back out of the Trash with its decks and modules where the system said where it went
    * (macOS and Linux), and on Windows stops there, saying that it is in the Trash, rather than take back something older.
    */
   const trash = async (path: string): Promise<void> => {
+    if (!mayRemove(path)) return
     setLeaving((now) => [...now, path])
     const name = path.split('/').at(-1) ?? path
     const decksInside = decks.flatMap((d) => (typeof d.folderPath === 'string' && isWithin(d.folderPath, path) ? [{ id: d.id, folder: d.folderPath }] : []))
@@ -1333,7 +1586,7 @@ export function SpaceView({
       )
     } catch (e) {
       setLeaving((now) => now.filter((gone) => gone !== path))
-      notify(e instanceof Error ? e.message : String(e), 'error')
+      notify(errorMessage(e), 'error')
     }
   }
   const trashItem = (path: string, kind: 'note' | 'file' | 'folder'): MenuItem => [`Delete ${kind}…`, () => setTrashing({ path, kind }), true]
@@ -1349,30 +1602,31 @@ export function SpaceView({
   /** Copies a file or folder out of the app, into a folder the user picks. */
   const saveCopy = (path: string): void =>
     void window.api.saveNoteCopy(path).then(
-      (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”`),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (saved) => saved && notify(`Saved a copy of “${nameOf(path)}” in “${saved.split(/[/\\]/).at(-2) ?? ''}”${withoutPrivate(sharedSpaces, path)}`),
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const openFile = (path: string): void => (isLinkFile(path) ? openLinkFile(path) : isPdfPath(path) && onOpenPdf ? onOpenPdf(path) : opener.open(path))
-  const fileMenu = (path: string): MenuItem[] => [
+  const fileMenu = (path: string, choice = placeItem({ kind: 'file', path })): MenuItem[] => [
     ['Open', () => openFile(path)],
     openWithItem(path, false),
     ['Show in folder', () => void window.api.revealNote(path)],
     ['Save a copy…', () => saveCopy(path)],
+    ...choice,
     trashItem(path, 'file')
   ]
   const exportFolder = (path: string): void =>
     void window.api.exportFolder(path).then(
-      (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})`),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (done) => done && notify(`Exported “${nameOf(path)}” (${plural(done.decks, 'deck')}, ${plural(done.notes, 'note')}, ${plural(done.files, 'file')})${withoutPrivate(sharedSpaces, path)}`),
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
   const importInto = (path: string): void =>
     void window.api.importIntoFolder(path).then(
       (result) => result && onImported(result),
-      (e: unknown) => notify(e instanceof Error ? e.message : String(e), 'error')
+      (e: unknown) => notify(errorMessage(e), 'error')
     )
-  const folderMenu = (path: string): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), trashItem(path, 'folder')]
+  const folderMenu = (path: string, choice = placeItem({ kind: 'folder', path })): MenuItem[] => [openWithItem(path, true), ['Import deck file, space or Anki package…', () => importInto(path)], [`Export ${spaceFolders?.has(path) ? 'space' : 'folder'} (.bsspace)…`, () => exportFolder(path)], ['Save a copy…', () => saveCopy(path)], ...newMenu(path), ...choice, trashItem(path, 'folder')]
 
-  const nameOf = (path: string): string => path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
+  const nameOf = (path: string): string => placeName(sharedSpaces, path) ?? path.split('/').at(-1)?.replace(/\.md$/, '') ?? path
   const [calendarEvents] = useSetting(CALENDAR_SETTING, readCalendarEvents)
   const titleOf = (m: SpaceModule): string => {
     switch (m.kind) {
@@ -1411,7 +1665,7 @@ export function SpaceView({
       case 'exam':
         return shownExam(m, folder, calendarEvents, toLocalDate(new Date()))?.event.title || m.title || 'Exam'
       case 'plugin':
-        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? 'Plug-in widget'
+        return pluginBlocks.find((b) => b.pluginId === m.pluginId && b.id === m.blockId)?.title ?? m.title ?? 'Plug-in widget'
     }
   }
 
@@ -1432,6 +1686,7 @@ export function SpaceView({
                 ['Open', () => onOpenDeck(deck.id)],
                 ['Study', () => onStudy(deck.id)],
                 ['Export deck file (.bsdeck)…', () => onExportDeck(deck)],
+                ...placeModule(m),
                 ['Remove from the space', () => removeModule(m.id)],
                 ['Delete deck…', () => onDeleteDeck(deck), true]
               ])
@@ -1443,17 +1698,17 @@ export function SpaceView({
       }
       case 'folder': {
         const here = m.path
-        const inner = findFolderNode(nodes, here)
+        const inner = findFolderNode(reachable, here)
         if (!inner) return null
         const isSpace = spaceFolders?.has(here) === true
         return (
           <div
             className={`${styles.folder} ${over === `in:${here}` ? styles.over : ''}`}
             data-folder={here}
-            {...landing(`in:${here}`, (item) => moveInto(item, here))}
+            {...landing(`in:${here}`, (item) => dropInto(item, here))}
             onContextMenu={(e) => {
               notePoint(e)
-              context.show(e, folderMenu(here))
+              context.show(e, folderMenu(here, placeModule(m)))
             }}
           >
             {isSpace && <SpaceLink node={inner} onOpen={onOpenFolder} />}
@@ -1515,7 +1770,7 @@ export function SpaceView({
             onKeyDown={(e) => e.key === 'Enter' && openFile(m.path)}
             onContextMenu={(e) => {
               notePoint(e)
-              context.show(e, fileMenu(m.path))
+              context.show(e, fileMenu(m.path, placeModule(m)))
             }}
           >
             <FileIcon path={m.path} className={styles.fileIcon} />
@@ -1530,7 +1785,7 @@ export function SpaceView({
             tabIndex={0}
             onClick={() => onOpenNote(m.path)}
             onKeyDown={(e) => e.key === 'Enter' && onOpenNote(m.path)}
-            onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], trashItem(m.path, 'note')])}
+            onContextMenu={(e) => context.show(e, [['Open', () => onOpenNote(m.path)], ...placeModule(m), trashItem(m.path, 'note')])}
           >
             <NotePreview path={m.path} excerpt={list} />
           </div>
@@ -1596,7 +1851,7 @@ export function SpaceView({
             groupDeckIds={decksOfGroup(group, nodes, allDecks).map((d) => d.id)}
           />
         ) : (
-          <p className="muted small">Its plug-in is off. The widget comes back when it is on.</p>
+          <MissingPlugin pluginId={m.pluginId} pluginName={m.pluginName} onOpenPlugins={onOpenPlugins} />
         )
     }
   }
@@ -1644,6 +1899,7 @@ export function SpaceView({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setSettings(true)}><Settings2 /> Space settings</DropdownMenuItem>
+          <ShareSpaceItem path={folder} />
           <DropdownMenuItem onSelect={() => setGroups((all) => [...all, newGroup('New group')])}><Plus /> New group</DropdownMenuItem>
           <DropdownMenuItem disabled={read === null} onSelect={() => setChoosingTemplate(true)}><LayoutTemplate /> Apply a template…</DropdownMenuItem>
           {showGroups && canFold(true) && <DropdownMenuItem onSelect={() => foldAll(true)}><ChevronsDownUp /> Collapse all</DropdownMenuItem>}
@@ -1694,7 +1950,7 @@ export function SpaceView({
           e.preventDefault()
           setFilesAt(null)
           const place = dropPlace(e.target as HTMLElement, e.clientX, e.clientY)
-          if (place.into === undefined) void placeInSpace(JSON.parse(e.dataTransfer.getData(CARRY)) as Carried, place)
+          if (place.into === undefined) void placeInSpace(JSON.parse(e.dataTransfer.getData(CARRY_TYPE)) as Carried, place)
           return
         }
         if (!carriesFiles(e)) return
@@ -1730,6 +1986,7 @@ export function SpaceView({
               >
                 <Star /> {favorite ? 'Starred' : 'Star'}
               </Button>
+              <SpaceMembers path={folder} />
             </div>
             <p className="muted">{summary}</p>
           </div>
@@ -1788,6 +2045,7 @@ export function SpaceView({
                 context.show(e, [
                   ['Add to this group…', () => openAdd(group.id)],
                   ['Rename', () => setRenaming(group.id)],
+                  ...groupChoice(group),
                   [`Delete the group “${group.title || 'Untitled group'}”…`, () => setTrashing({ kind: 'group', id: group.id, title: group.title || 'Untitled group' }), true]
                 ])
               }}
@@ -1813,6 +2071,7 @@ export function SpaceView({
               ) : (
                 <h2 className={styles.groupName} onDoubleClick={() => stored && setRenaming(group.id)}>{group.title || 'Untitled group'}</h2>
               )}
+              {isHiddenGroup(group) && <PrivateMark />}
               <span className={styles.count}>{plural(modules.length, list && modules[0].kind === 'deck' ? 'deck' : 'item')}</span>
               <span className={styles.spacer} />
               {stored && (
@@ -1838,6 +2097,7 @@ export function SpaceView({
                     <DropdownMenuItem disabled={index === 0} onSelect={() => moveGroup(group.id, -1)}><ArrowUp /> Move up</DropdownMenuItem>
                     <DropdownMenuItem disabled={index === space.groups.length - 1} onSelect={() => moveGroup(group.id, 1)}><ArrowDown /> Move down</DropdownMenuItem>
                     <DropdownMenuSeparator />
+                    {choiceEntries(groupChoice(group))}
                     <DropdownMenuItem variant="destructive" onSelect={() => setTrashing({ kind: 'group', id: group.id, title: group.title })}>
                       <Trash2 /> Delete group
                     </DropdownMenuItem>
@@ -1921,6 +2181,9 @@ export function SpaceView({
                           </Button>
                         )}
                       </DashboardBlock>
+                      {isOnlyForMe(m, group) ? <PrivateMark corner /> : isMeantForMe(m, group) && <SharedMark corner />}
+                      {sharedSpaces.length > 0 && m.kind === 'deck' && <WorkerMark corner deckId={m.deckId} />}
+                      {sharedSpaces.length > 0 && (m.kind === 'note' || m.kind === 'file') && <WorkerMark corner path={m.path} />}
                       {stored && !list && <SpaceResizer title={titleOf(m)} width={m.w} onResize={(w) => changeModule(m.id, { w })} />}
                     </div>
                   )
@@ -1988,8 +2251,9 @@ export function SpaceView({
             key: `${b.pluginId}/${b.id}`,
             icon: Puzzle,
             title: b.title,
-            description: 'A widget of a plug-in',
-            add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id }
+            description: b.description ?? 'Its plug-in gives no description.',
+            preview: b.preview,
+            add: { kind: 'plugin', pluginId: b.pluginId, blockId: b.id, title: b.title, pluginName: pluginName(b.pluginId) }
           }))}
           onGroup={(group) => setAdding({ group })}
           onCreate={(kind, title) => {
@@ -2001,7 +2265,7 @@ export function SpaceView({
           onAdd={(widgets) => {
             setAdding(null)
             const modules = widgets.map(newModule)
-            insertModules(modules, adding)
+            void withinGroup(modules, adding.group, () => insertModules(modules, adding))
             const link = modules.find((m) => m.kind === 'link')
             if (link) setEditingModule(link.id)
           }}
@@ -2058,7 +2322,7 @@ export function SpaceView({
                 ? `Delete the group “${trashing.title}”?`
                 : trashing?.kind === 'module'
                 ? `Remove “${trashing.title}” from the space?`
-                : `Delete the ${trashing?.kind ?? 'file'} “${trashing && 'path' in trashing ? trashing.path.split('/').at(-1) : ''}”?`}
+                : `Delete the ${trashing?.kind ?? 'file'} “${trashing && 'path' in trashing ? (placeName(sharedSpaces, trashing.path) ?? trashing.path.split('/').at(-1)) : ''}”?`}
             </DialogTitle>
             <DialogDescription>
               {trashing?.kind === 'group'
@@ -2118,12 +2382,14 @@ export function SpaceView({
 
       <SpaceSettingsDialog
         open={settings}
+        path={folder}
         name={name}
         space={space}
         defaults={defaults}
         cards={cards}
         due={due}
         favorite={favorite}
+        notify={notify}
         onChange={change}
         onFavorite={onFavorite}
         onStudy={() => onStudyAll(allDecks.map((d) => d.id))}
@@ -2131,6 +2397,8 @@ export function SpaceView({
         onForget={() => setForgetting({ decks: allDecks, what: name })}
         onUnspace={onUnspace}
         onDelete={onDelete}
+        onSyncSettings={onSyncSettings}
+        onShowSharedDeck={onShowSharedDeck}
         onClose={() => setSettings(false)}
       />
     </div>

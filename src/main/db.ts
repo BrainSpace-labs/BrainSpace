@@ -4,10 +4,12 @@ import { openDatabase, type SqliteDatabase } from './sqlite'
 import type { CardKind, CardProgress, Counts } from '../shared/api'
 import type { ImportedProgress, ImportRow } from '../shared/csv'
 import { parseSearch } from '../shared/bookmarks'
+import { cardRanker } from '../shared/cardSearch'
 import { MAX_VARIANTS, splitVariants, type Variant } from '../shared/cardTypes'
 import { reviewStateOf, type CardState, type Rating } from '../shared/scheduler'
 import { isSendableDoc } from '../shared/syncId'
 import { readMemory, type GraphMemory } from './graphMemory'
+import { SearchFieldCache } from './searchFieldCache'
 import { MATURE_DAYS, type CardStatRow, type HeatmapRow, type ReviewStatRow } from './stats'
 import { deckConfig, storedConfig, type DeckConfig, type PastAnswer, type ScheduledCard } from './study'
 
@@ -265,13 +267,12 @@ export interface CardSnapshot {
   variants: string | null
   bookmarked: number
 }
-/** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
 /** The one sync target of databases from before there could be two. */
 export const LEGACY_SYNC_TARGET = 'legacy'
 
+/** A random UUID (version 4) made by SQLite, for rows that are inserted without a uid. */
 const SQL_UUID = `(lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
   substr('89ab', abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))))`
-const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 
 /** Deck names in the order of the sidebar: case-blind, numbers as numbers. One collator: `localeCompare` makes a new one on every call. */
 export const byDeckName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -290,6 +291,8 @@ export class Store {
   private readonly db: SqliteDatabase
 
   private readonly file: string | null
+
+  private readonly searchFields = new SearchFieldCache()
 
   /** `source`: the database file, or a database opened another way (the mobile app's, see mobile/src). */
   constructor(source: string | SqliteDatabase) {
@@ -746,7 +749,8 @@ export class Store {
           PRIMARY KEY (doc_id, card_uid)
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_files (
-          uid      TEXT PRIMARY KEY,
+          scope    TEXT NOT NULL DEFAULT 'user',
+          uid      TEXT NOT NULL,
           path     TEXT NOT NULL,
           kind     TEXT NOT NULL,
           file_id  TEXT NOT NULL,
@@ -757,12 +761,54 @@ export class Store {
           kept     INTEGER NOT NULL DEFAULT 0,
           sent_to  TEXT,
           version  TEXT NOT NULL DEFAULT '{}',
-          base     TEXT
+          base     TEXT,
+          PRIMARY KEY (scope, uid)
         ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS sync_values (
-          key    TEXT PRIMARY KEY,
+          scope  TEXT NOT NULL DEFAULT 'user',
+          key    TEXT NOT NULL,
           local  TEXT,
-          remote TEXT
+          remote TEXT,
+          PRIMARY KEY (scope, key)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_roots (
+          scope TEXT PRIMARY KEY,
+          root  TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_images (
+          doc_id TEXT NOT NULL,
+          name   TEXT NOT NULL,
+          own    INTEGER NOT NULL,
+          PRIMARY KEY (doc_id, name)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_mounts (
+          doc_id    TEXT PRIMARY KEY,
+          uid       TEXT NOT NULL,
+          file_id   TEXT NOT NULL DEFAULT '',
+          read_only INTEGER,
+          joined    INTEGER NOT NULL DEFAULT 0,
+          fresh     INTEGER NOT NULL DEFAULT 1
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_homes (
+          uid    TEXT PRIMARY KEY,
+          folder TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_owners (
+          kind   TEXT NOT NULL,
+          uid    TEXT NOT NULL,
+          doc_id TEXT NOT NULL,
+          PRIMARY KEY (kind, uid)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_released (
+          doc_id TEXT NOT NULL,
+          space  TEXT NOT NULL,
+          name   TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (doc_id, space)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_names (
+          uid   TEXT PRIMARY KEY,
+          here  TEXT NOT NULL,
+          there TEXT NOT NULL
         ) WITHOUT ROWID;
         ${triggers('decks', [['deck', 'parent_id, name, config, icon, cover, description, dashboard, created_at']])}
         ${triggers('cards', [
@@ -776,6 +822,23 @@ export class Store {
       if (missing('sync_files', 'version')) this.db.exec(`ALTER TABLE sync_files ADD COLUMN version TEXT NOT NULL DEFAULT '{}';`)
       if (missing('sync_files', 'base')) this.db.exec(`ALTER TABLE sync_files ADD COLUMN base TEXT;`)
       if (missing('sync_state', 'files_root')) this.db.exec(`ALTER TABLE sync_state ADD COLUMN files_root TEXT;`)
+      if (missing('sync_files', 'scope')) {
+        this.db.exec(`
+          ALTER TABLE sync_files RENAME TO sync_files_before;
+          CREATE TABLE sync_files (
+            scope TEXT NOT NULL DEFAULT 'user', uid TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL, file_id TEXT NOT NULL, modified REAL NOT NULL, size INTEGER NOT NULL,
+            text TEXT, hash TEXT, kept INTEGER NOT NULL DEFAULT 0, sent_to TEXT, version TEXT NOT NULL DEFAULT '{}', base TEXT, PRIMARY KEY (scope, uid)
+          ) WITHOUT ROWID;
+          INSERT INTO sync_files (uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base)
+            SELECT uid, path, kind, file_id, modified, size, text, hash, kept, sent_to, version, base FROM sync_files_before;
+          DROP TABLE sync_files_before;
+          ALTER TABLE sync_values RENAME TO sync_values_before;
+          CREATE TABLE sync_values (scope TEXT NOT NULL DEFAULT 'user', key TEXT NOT NULL, local TEXT, remote TEXT, PRIMARY KEY (scope, key)) WITHOUT ROWID;
+          INSERT INTO sync_values (key, local, remote) SELECT key, local, remote FROM sync_values_before;
+          DROP TABLE sync_values_before;
+          INSERT OR REPLACE INTO sync_roots (scope, root) SELECT 'user', files_root FROM sync_state WHERE files_root IS NOT NULL;
+        `)
+      }
       if (missing('sync_unsent', 'log_id')) this.db.exec(`ALTER TABLE sync_unsent ADD COLUMN log_id INTEGER NOT NULL DEFAULT 0;`)
       // From when there was one target only, with its cursor and a `pending` mark in these tables: it becomes the
       // target LEGACY_SYNC_TARGET, which the app then names (main/sync.ts).
@@ -870,8 +933,6 @@ export class Store {
     return { deck, created }
   }
 
-  // --- decks ---
-
   listDecks(): DeckRow[] {
     return this.db.prepare(`SELECT ${DECK_COLUMNS} FROM decks`).all() as DeckRow[]
   }
@@ -882,11 +943,11 @@ export class Store {
     return new Map(rows.map((r) => [r.id, r.n]))
   }
 
-  /** Sets the deck's icon and dashboard background; null removes them. */
   setDeckDashboard(id: number, layout: string | null): void {
     this.db.prepare(`UPDATE decks SET dashboard = ? WHERE id = ?`).run(layout, id)
   }
 
+  /** Sets the deck's icon and dashboard background; null removes them. */
   setDeckLook(id: number, icon: string | null, cover: string | null, description: string): void {
     this.db.prepare(`UPDATE decks SET icon = ?, cover = ?, description = ? WHERE id = ?`).run(icon, cover, description, id)
   }
@@ -1025,8 +1086,6 @@ export class Store {
   private rawConfig(id: number): string {
     return (this.db.prepare(`SELECT config FROM decks WHERE id = ?`).get(id) as { config: string }).config
   }
-
-  // --- cards ---
 
   addCard(fields: CardFields, now: number): StoredCard {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
@@ -1220,21 +1279,62 @@ export class Store {
       .run(JSON.stringify(state), now, now, id)
   }
 
-  /** Matching cards, newest first (or oldest first, e.g. to go through a deck page by page). */
-  search(query: string, deckId: number | readonly number[] | null, limit: number, offset = 0, oldestFirst = false): StoredCard[] {
+  search(query: string, deckId: number | readonly number[] | null, limit: number): StoredCard[] {
     const { text, bookmarkedOnly } = parseSearch(query)
-    const like = `%${escapeLike(text)}%`
     const scope = this.scopeOfDecks(deckId)
+    return text ? this.cardsById(this.bestMatches(text, scope, bookmarkedOnly, limit)) : this.newestCards(scope, bookmarkedOnly, limit)
+  }
+
+  cardPage(deckId: number | null, limit: number, offset: number): StoredCard[] {
+    const scope = this.scopeOfDecks(deckId)
+    const rows = this.db
+      .prepare(`${CARD_SELECT} WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) ORDER BY c.id LIMIT ? OFFSET ?`)
+      .all(scope, scope, limit, offset) as CardRow[]
+    return rows.map(toCard)
+  }
+
+  private newestCards(scope: string | null, bookmarkedOnly: boolean, limit: number): StoredCard[] {
     const rows = this.db
       .prepare(
         `${CARD_SELECT}
-         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE})
-           AND (? = 0 OR c.bookmarked = 1)
-           AND (c.front LIKE ? ESCAPE '\\' OR c.back LIKE ? ESCAPE '\\' OR c.tags LIKE ? ESCAPE '\\')
-         ORDER BY c.id ${oldestFirst ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`
+         WHERE (? IS NULL OR c.deck_id ${IN_SCOPE}) AND (? = 0 OR c.bookmarked = 1)
+         ORDER BY c.id DESC LIMIT ?`
       )
-      .all(scope, scope, bookmarkedOnly ? 1 : 0, like, like, like, limit, offset) as CardRow[]
+      .all(scope, scope, bookmarkedOnly ? 1 : 0, limit) as CardRow[]
     return rows.map(toCard)
+  }
+
+  private bestMatches(text: string, scope: string | null, bookmarkedOnly: boolean, limit: number): number[] {
+    const rank = cardRanker(text)
+    const newestFirst = this.db
+      .prepare(
+        `SELECT id, front, back, tags FROM cards
+         WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND (? = 0 OR bookmarked = 1)
+         ORDER BY id DESC`
+      )
+      .all(scope, scope, bookmarkedOnly ? 1 : 0) as Pick<CardRow, 'id' | 'front' | 'back' | 'tags'>[]
+    const matches = newestFirst.flatMap((card) => {
+      const place = rank(this.searchFields.of(card.id, card))
+      return place === null ? [] : [{ id: card.id, place }]
+    })
+    this.forgetFieldsOfDeletedCards()
+    return matches
+      .sort((a, b) => a.place - b.place)
+      .slice(0, limit)
+      .map((match) => match.id)
+  }
+
+  private forgetFieldsOfDeletedCards(): void {
+    const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }
+    if (this.searchFields.size <= n) return
+    const rows = this.db.prepare(`SELECT id FROM cards`).all() as { id: number }[]
+    this.searchFields.keepOnly(new Set(rows.map((row) => row.id)))
+  }
+
+  private cardsById(ids: readonly number[]): StoredCard[] {
+    const rows = this.db.prepare(`${CARD_SELECT} WHERE c.id ${IN_SCOPE}`).all(JSON.stringify(ids)) as CardRow[]
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    return ids.map((id) => toCard(byId.get(id)!))
   }
 
   /** Every card of a deck and its subdecks, or of all decks, in creation order. */
@@ -1305,7 +1405,6 @@ export class Store {
     }
   }
 
-  /** Cards in the deck and its subdecks. */
   /** The decks of the latest answers made here (not imported), newest first, with the time of the last one. */
   recentlyReviewedDecks(limit: number): { deckId: number; at: number }[] {
     return this.db
@@ -1316,6 +1415,7 @@ export class Store {
       .all(limit) as { deckId: number; at: number }[]
   }
 
+  /** Cards in the deck and its subdecks. */
   cardCount(deckId: number): number {
     const { n } = this.db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE deck_id ${IN_SCOPE}`).get(this.scope(deckId)) as {
       n: number
@@ -1323,11 +1423,6 @@ export class Store {
     return n
   }
 
-  private scopeOrNull(deckId: number | null): string | null {
-    return deckId === null ? null : this.scope(deckId)
-  }
-
-  // --- studying ---
   // A deck is studied together with its subdecks. As in Anki's v3 scheduler, cards are gathered in order and a
   // card is only taken while its own deck and every deck above it, up to the one studied, have room left in
   // their daily limits; the review limit also caps new cards. Learning cards have no limit.
@@ -1339,7 +1434,7 @@ export class Store {
     subtree: (id: number) => number[]
     config: (id: number) => DeckConfig
   } {
-    const decks = [...this.listDecks()].sort((a, b) => byDeckName.compare(a.name, b.name))
+    const decks = this.listDecks().sort((a, b) => byDeckName.compare(a.name, b.name))
     const parentOf = new Map(decks.map((d) => [d.id, d.parentId]))
     const children = new Map<number, number[]>()
     for (const d of decks) if (d.parentId !== null) children.set(d.parentId, [...(children.get(d.parentId) ?? []), d.id])
@@ -1492,14 +1587,6 @@ export class Store {
     return row ? this.getCard(row.id) : null
   }
 
-  private count(scope: string, where: string, ...params: number[]): number {
-    const { n } = this.db
-      .prepare(`SELECT COUNT(*) AS n FROM cards WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND ${where}`)
-      .get(scope, ...params) as { n: number }
-    return n
-  }
-
-  /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
   /** The soonest learning card that is not due yet in any of the decks (and the decks below them), in one query. */
   nextLearningAtIn(deckIds: readonly number[], now: number): number | null {
     const row = this.db
@@ -1511,14 +1598,9 @@ export class Store {
     return row.due
   }
 
+  /** When the next learning card beyond the learn ahead limit becomes due, to wait for it. */
   nextLearningAt(deckId: number, now: number): number | null {
-    const row = this.db
-      .prepare(
-        `SELECT MIN(due) AS due FROM cards
-         WHERE deck_id ${IN_SCOPE} AND suspended = 0 AND kind IN ${LEARNING} AND due > ?`
-      )
-      .get(this.scope(deckId), now + LEARN_AHEAD_MS) as { due: number | null }
-    return row.due
+    return this.nextLearningAtIn(this.subtree(deckId), now)
   }
 
   /**
@@ -1673,11 +1755,10 @@ export class Store {
     return newest.id !== review.id
   }
 
-  // --- stats ---
-
   /** The ids of a deck and its subdecks, of several decks each with its subdecks, as JSON; null for all decks. */
   private scopeOfDecks(deckId: number | readonly number[] | null): string | null {
-    return Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => JSON.parse(this.scope(id)) as number[])) : this.scopeOrNull(deckId as number | null)
+    if (deckId === null) return null
+    return Array.isArray(deckId) ? JSON.stringify((deckId as readonly number[]).flatMap((id) => this.subtree(id))) : this.scope(deckId as number)
   }
 
   cardStatRows(deckId: number | readonly number[] | null): CardStatRow[] {
@@ -1693,7 +1774,7 @@ export class Store {
 
   reviewStatRows(deckId: number | readonly number[] | null, since: number): ReviewStatRow[] {
     const scope = this.scopeOfDecks(deckId)
-    const rows = this.db
+    return this.db
       .prepare(
         `SELECT r.reviewed_at AS reviewedAt, r.rating, json_extract(r.state_before, '$.kind') AS kind
          FROM revlog r JOIN cards c ON c.id = r.card_id
@@ -1703,7 +1784,6 @@ export class Store {
          WHERE (? IS NULL OR deck_id ${IN_SCOPE}) AND reviewed_at >= ?`
       )
       .all(scope, scope, since, scope, scope, since) as ReviewStatRow[]
-    return rows
   }
 
   /** Every answer ever given in the deck and its subdecks, or in all decks. */
@@ -1721,8 +1801,6 @@ export class Store {
       .all(scope, scope, scope, scope) as HeatmapRow[]
   }
 
-  // --- the card graph's memory ---
-
   graphMemory(key: string): GraphMemory | null {
     const row = this.db.prepare(`SELECT data FROM graph_memory WHERE key = ?`).get(key) as { data: string } | undefined
     // as it is used now, also when an earlier version stored it
@@ -1734,7 +1812,7 @@ export class Store {
     const { changes } = this.db
       .prepare(`DELETE FROM graph_memory WHERE key NOT LIKE 'decks %' AND substr(key, 1, instr(key, ':') - 1) NOT IN (SELECT CAST(id AS TEXT) FROM decks UNION SELECT 'all')`)
       .run()
-    return Number(changes)
+    return changes
   }
 
   /** The ids of all cards. */
@@ -1748,11 +1826,14 @@ export class Store {
       .run(key, JSON.stringify(memory))
   }
 
-  // --- settings ---
-
   settings(): Record<string, unknown> {
     const rows = this.db.prepare(`SELECT key, value FROM settings`).all() as { key: string; value: string }[]
     return Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value) as unknown]))
+  }
+
+  setting(key: string): unknown {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as { value: string } | undefined
+    return row && (JSON.parse(row.value) as unknown)
   }
 
   setSetting(key: string, value: unknown): void {
@@ -1760,11 +1841,6 @@ export class Store {
       .prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`)
       .run(key, JSON.stringify(value))
   }
-
-  // --- data ---
-
-  /** Copy the whole database to `file` (consistent even while the app is running). */
-  // --- deck files (see deckFile.ts) ---
 
   /** Runs `fn` in one transaction. */
   transaction<R>(fn: () => R): R {
@@ -1910,6 +1986,7 @@ export class Store {
     })()
   }
 
+  /** Copy the whole database to `file` (consistent even while the app is running). */
   backup(file: string): Promise<void> {
     // a backup first removes its target, which must not be the database itself
     if (this.file !== null && canonical(file) === canonical(this.file)) return Promise.reject(new Error('A backup cannot replace the database it copies'))

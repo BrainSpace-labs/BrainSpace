@@ -21,6 +21,7 @@ import {
 } from '../shared/spaceFile'
 import { NOTE_EXTENSION, noteName, parentPath, relink, type NoteFile } from '../shared/notes'
 import { isPdfPath, pdfName, readPdfAnnotations, relinkPdfRefs, type PdfFile } from '../shared/pdfs'
+import { leftOutOf, readSharedSpaces, SHARED_SPACES_SETTING, sharedWith } from '../shared/sharedSpaces'
 import { CALENDAR_SETTING, readCalendarEvents, toLocalDate, type CalendarEvent } from '../shared/calendar'
 import { shownExam, withOwnExamDate } from '../shared/exam'
 import { newId } from '../shared/spaces'
@@ -56,6 +57,16 @@ function safeRelative(path: unknown): string | null {
   return parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.')) ? null : path
 }
 
+const withoutPaths = (space: Space, leftOut: (path: string) => boolean): Space => ({
+  ...space,
+  groups: space.groups.map((group) => ({ ...group, modules: group.modules.filter((m) => !('path' in m) || !leftOut(m.path)) }))
+})
+
+const withoutPrivateParts = (space: Space): Space => ({
+  ...space,
+  groups: space.groups.flatMap((group) => (group.private ? [] : [{ ...group, modules: group.modules.filter((m) => !m.private) }]))
+})
+
 export interface PackArguments {
   service: Service
   media: MediaStore
@@ -76,8 +87,11 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   const node = findFolderNode(contentTree(service.decks(), notes.tree()), root)
   if (!node) throw new Error(`There is no folder “${root}”`)
 
+  const shared = readSharedSpaces(service.settings()[SHARED_SPACES_SETTING])
+  const leftOut = leftOutOf(shared, root)
+
   const zip: Zippable = {}
-  const decks: DeckInfo[] = decksBelow(node.children)
+  const decks: DeckInfo[] = decksBelow(node.children).filter((deck) => !deck.folderPath || !leftOut(deck.folderPath))
   const deckEntries: SpaceFileDeck[] = []
   decks.forEach((deck, i) => {
     zip[`decks/${i}.bsdeck`] = writeDeckFile(service.packDeck(media, deck.id, { progress }, app))
@@ -93,6 +107,7 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
     for (const item of readdirSync(notes.absolute(joinPath(root, rel)), { withFileTypes: true })) {
       if (item.name.startsWith('.')) continue
       const child = rel ? `${rel}/${item.name}` : item.name
+      if (leftOut(joinPath(root, child))) continue
       if (item.isDirectory()) {
         dirs.push(child)
         walk(child)
@@ -108,13 +123,13 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   }
   walk('')
 
-  const imageKeys = new Map<string, string>()
+  const packedImages = new Set<string>()
   const imageKey = (image: string): string | null => {
-    if (imageKeys.has(image)) return imageKeys.get(image)!
+    if (packedImages.has(image)) return image
     const path = media.path(image)
     if (!path || !existsSync(path)) return null
     zip[`media/${image}`] = readFileSync(path)
-    imageKeys.set(image, image)
+    packedImages.add(image)
     return image
   }
   const deckIndex = new Map(decks.map((d, i) => [d.id, i]))
@@ -137,12 +152,13 @@ export function packFolder({ service, media, notes, root, app, progress = true, 
   const spaces = Object.entries(readSpaces(service.settings().spaces)).flatMap(([path, space]): SpaceFileSpace[] => {
     const folder = below(root, path)
     if (folder === null || !folders.has(folder)) return []
+    const page = withoutPaths(sharedWith(shared, path) ? withoutPrivateParts(space) : space, leftOut)
     const exams = toFileExams(events, path)
-    return [{ folder, space: toFileSpace(withExamDates(space, path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
+    return [{ folder, space: toFileSpace(withExamDates(page, path), root, deckIndex, imageKey), ...(exams.length && { exams }) }]
   })
 
   const pdfs = new PdfAnnotations(notes)
-  const annotations = pdfs.listPdfs(root).flatMap((pdf): SpaceFileAnnotations[] => {
+  const annotations = pdfs.listPdfs(root).filter((pdf) => !leftOut(pdf.path)).flatMap((pdf): SpaceFileAnnotations[] => {
     const list = pdfs.list(pdf.path)
     return list.length ? [{ pdf: below(root, pdf.path)!, annotations: list }] : []
   })

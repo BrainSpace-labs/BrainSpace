@@ -11,6 +11,7 @@ import { MCP_SETTING, MCP_TOOLS, type McpConfig, type McpStatus, type McpToolNam
 import { wellKnownShare } from '../shared/progress'
 import type { Rating } from '../shared/scheduler'
 import { heicToJpeg, isHeic } from './heic'
+import type { McpEndpoint } from './pluginHostApi'
 import { downloadImage } from './imageDownload'
 import { IMAGE_EXTENSIONS, escapeAttr, type MediaStore } from './media'
 import { toEditorHtml } from '../shared/cardHtml'
@@ -19,7 +20,9 @@ import { NO_PLUGIN_TOOLS, registerPluginTools, type PluginTools } from './plugin
 import { registerCalendarTools } from './mcpCalendar'
 import { registerSpaceTools, type NotesAccess } from './mcpSpaces'
 import { registerDataTools, type DataAccess } from './mcpData'
+import { mcpQuestions, type ToolQuestion } from './mcpQuestions'
 import { undoOnly } from './mcpUndo'
+import { PluginQuestions, shortened } from './pluginQuestions'
 import type { Service } from './service'
 
 // An MCP server (https://modelcontextprotocol.io) for AI assistants such as Claude: they can read and
@@ -119,13 +122,17 @@ Spaces are folders made into pages: groups with a heading, holding modules (deck
 images, to-do lists, statistics, plug-in blocks). list_spaces and get_space show them; create_space, update_space and
 the add/update/remove tools for groups and modules shape them, and create_folder, create_note, create_items (many
 folders and notes with texts in one call, shown in a space), write_note, move_item, rename_item and file_deck manage
-what is in them. For the decks of a space, a group of it or a folder there are get_space_stats, study_next_in_space and
-forget_in_space (ask the user before forgetting); a space change can be taken back with undo_space_change and the undo
+what is in them. For the decks of a space, a group of it or a folder there are get_space_stats, study_next_in_space (not for
+plug-ins' assistants) and forget_in_space (ask the user before forgetting); a space change can be taken back with undo_space_change and the undo
 token it returned; list_plugin_blocks tells which plug-in blocks a space can show.
 Data in and out: export_csv, import_csv, and (not for plug-ins' assistants) export_deck_file, import_deck_file, import_anki and
 backup_database; ask before importing or overwriting. forget_cards and reschedule_card change single cards; list_tags and
-card_topics show how cards are tagged and what they are about; get_sync_status, sync_now, list_plugins and
-set_plugin_enabled (ask first) cover sync and plug-ins. Read a space with get_space before changing it.
+card_topics show how cards are tagged and what they are about; get_sync_status, list_plugins and, not for plug-ins'
+assistants, sync_now and set_plugin_enabled (ask first) cover sync and plug-ins. Read a space with get_space before changing it.
+
+Finding cards: search_cards needs each word of the query on the card, so search for the few words that matter. When it
+finds nothing, try fewer or other words (a synonym, the other language of the cards), or similar_cards with a sentence on
+the topic, before you say there is no such card.
 
 ${VARIANT_GUIDE}
 
@@ -137,7 +144,7 @@ Using them through the tools:
   not with update_card one by one. It saves the cards that are fine and lists the others with what is wrong: fix
   only those and send them again.
 - When asked to improve a deck, adding fitting types to its cards is one of the most useful things to do.
-- Quizzing: study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
+- Quizzing (not for plug-ins' assistants): study_next says in "shown_as" how the app would ask the card now; ask it that way, and grade as the app
   would (right → 3 Good, partly → 2 Hard, wrong → 1 Again) when recording a rating with answer_card.`
 
 /** The card guide with the learner's current card type settings, as the server's instructions. */
@@ -160,9 +167,46 @@ function noteCalls(server: McpServer, calls: Set<Promise<unknown>>): McpServer {
   return server
 }
 
+function leaveOut(server: McpServer, names: ReadonlySet<string>): McpServer {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const registerPrompt = server.registerPrompt.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const kept = (name: string, config: unknown, callback: ToolCallback) => (names.has(name) ? undefined : register(name, config, callback))
+  const keptPrompt = (name: string, config: unknown, callback: ToolCallback) => (names.has(name) ? undefined : registerPrompt(name, config, callback))
+  server.registerTool = kept as unknown as McpServer['registerTool']
+  server.registerPrompt = keptPrompt as unknown as McpServer['registerPrompt']
+  return server
+}
+
+type Confirm = (question: ToolQuestion, signal: AbortSignal) => Promise<boolean>
+
+const NOT_ALLOWED = 'The user did not allow this, so nothing was changed. Do not try it again unless the user asks for it.'
+const CHANGED_MEANWHILE = 'What this would change was changed while the user was asked, so nothing was done. Look at it again first.'
+
+function askFirst(server: McpServer, questions: ReturnType<typeof mcpQuestions>, confirm: Confirm): McpServer {
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, callback: ToolCallback) => unknown
+  const asking = (name: string, config: { annotations?: { destructiveHint?: boolean } }, callback: ToolCallback) => {
+    if (config.annotations?.destructiveHint !== true) return register(name, config, callback)
+    return register(name, config, async (args: unknown, extra: unknown) => {
+      const question = questions[name](args as never)
+      if (question) {
+        if (!(await confirm(question, (extra as { signal: AbortSignal }).signal))) throw new Error(NOT_ALLOWED)
+        const now = questions[name](args as never)
+        if (now?.text !== question.text || now.current !== question.current) throw new Error(CHANGED_MEANWHILE)
+      }
+      return callback(args, extra)
+    })
+  }
+  server.registerTool = asking as unknown as McpServer['registerTool']
+  return server
+}
+
+const PLUGIN_LEFT_OUT: ReadonlySet<string> = new Set(['answer_card', 'study_next', 'study_next_in_space', 'quiz_deck'])
+
 /** The tools, on a fresh server per request (the HTTP transport runs stateless). */
-function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess): McpServer {
+function buildServer(calls: Set<Promise<unknown>>, service: Service, media: MediaStore, changed: (change: ExternalChange) => void, plugins: PluginTools, addImage: boolean, notes?: NotesAccess, data?: DataAccess, confirm?: Confirm): McpServer {
   const server = noteCalls(new McpServer({ name: 'brainspace', version: '1.0.0' }, { instructions: cardGuide(service) }), calls)
+  if (!addImage) leaveOut(server, PLUGIN_LEFT_OUT)
+  if (confirm) askFirst(server, mcpQuestions(service, notes), confirm)
   registerTools(server, service, media, changed, { addImage })
   if (notes) registerSpaceTools(server, service, notes, changed, { readFiles: addImage, hasImage: (name) => media.read(name) !== null })
   registerCalendarTools(server, service, changed)
@@ -333,7 +377,8 @@ export function registerTools(
     'create_deck',
     {
       description: description('create_deck'),
-      inputSchema: { name: z.string().min(1).describe('Name of the deck; there are no subdecks, so put it in a folder with create_deck_in_folder or file_deck'), parent_id: deckId.optional(), ...look }
+      inputSchema: { name: z.string().min(1).describe('Name of the deck; there are no subdecks, so put it in a folder with create_deck_in_folder or file_deck'), parent_id: deckId.optional(), ...look },
+      annotations: { destructiveHint: false }
     },
     ({ name, parent_id, description: about, icon }) =>
       text(
@@ -376,7 +421,7 @@ export function registerTools(
           .optional()
           .describe('Study options; only the ones given change')
       },
-      annotations: { idempotentHint: true }
+      annotations: { destructiveHint: true, idempotentHint: true }
     },
     ({ deck_id, name, parent_id, description: about, icon, background_image, options }) => {
       const deck = deckById(deck_id)
@@ -413,8 +458,7 @@ export function registerTools(
     'delete_deck',
     { description: description('delete_deck'), inputSchema: { deck_id: deckId }, annotations: { destructiveHint: true } },
     ({ deck_id }) => {
-      const deck = service.decks().find((d) => d.id === deck_id)
-      if (!deck) throw new Error(`There is no deck ${deck_id}`)
+      const deck = deckById(deck_id)
       const token = changing(
         () => service.deleteDeck(deck_id),
         (undoToken) => ({ summary: `Deleted the deck ${deck.path} with ${cardWord(deck.total)}`, undoToken })
@@ -446,7 +490,7 @@ export function registerTools(
     {
       description: description('search_cards'),
       inputSchema: {
-        query: z.string().default('').describe('Text in the front, back or tags; empty for all. Add is:bookmarked to keep only bookmarked cards'),
+        query: z.string().default('').describe('Words to find in the front, back or tags, in any order; capitals, spaces and hyphens do not matter. Empty for all cards, newest first. Add is:bookmarked to keep only bookmarked cards'),
         deck_id: deckId.optional().describe('Only this deck and its subdecks'),
         limit: z.number().int().min(1).max(500).default(50)
       },
@@ -472,7 +516,8 @@ export function registerTools(
           )
           .min(1)
           .max(500)
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ deck, cards }) =>
       text(
@@ -497,7 +542,8 @@ export function registerTools(
         data: z.string().optional().describe('The image as base64 (no data: prefix); needs file_name'),
         file_name: z.string().optional().describe('Name to store it under, with extension, e.g. "krebs-zyklus.png"'),
         width: z.number().int().min(16).max(2000).optional().describe('Display width in pixels for the returned <img>')
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     async ({ url, path, data, file_name, width }) => {
       if ([url, path, data].filter(Boolean).length !== 1) throw new Error('Give exactly one of url, path or data')
@@ -537,22 +583,29 @@ export function registerTools(
         tags: z.string().optional(),
         deck_id: deckId.optional(),
         variants: variants.optional().describe('Replaces all of the card\'s variants; [] removes them; leave out to keep them')
-      }
+      },
+      annotations: { destructiveHint: true }
     },
     ({ id, front, back, tags, deck_id, variants: given }) => {
       const card = service.getCard(id)
-      changing(
-        () =>
-          service.updateCard(id, {
-            deckId: deck_id ?? card.deckId,
-            front: front === undefined ? card.front : toEditorHtml(front),
-            back: back === undefined ? card.back : toEditorHtml(back),
-            tags: tags ?? card.tags,
-            variants: given as Variant[] | undefined
-          }),
-        () => ({ summary: `Changed the card “${shortText(card.front)}” in ${card.deckName}` })
+      const token = changing(
+        () => {
+          const { failed, token } = service.updateCards([
+            {
+              id,
+              deckId: deck_id,
+              front: front === undefined ? undefined : toEditorHtml(front),
+              back: back === undefined ? undefined : toEditorHtml(back),
+              tags,
+              variants: given as Variant[] | undefined
+            }
+          ])
+          if (token === null) throw new Error(failed[0].error)
+          return token
+        },
+        (undoToken) => ({ summary: `Changed the card “${shortText(card.front)}” in ${card.deckName}`, undoToken })
       )
-      return text(cardSummary(service.getCard(id)))
+      return text({ ...cardSummary(service.getCard(id)), undo_token: token })
     }
   )
 
@@ -562,7 +615,8 @@ export function registerTools(
       description: `${description('update_cards')} Each entry changes one card like update_card; fields left out stay.`,
       // each entry is checked on its own in the handler, so one wrong entry does not refuse the others; the
       // assistant still sees the entry's fields
-      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) }
+      inputSchema: { cards: z.array(z.unknown().meta(batchEntryShape)).min(1).max(200) },
+      annotations: { destructiveHint: true }
     },
     ({ cards }) => {
       const checked = cards.map((raw) => ({ raw, entry: batchEntry.safeParse(raw) }))
@@ -643,7 +697,8 @@ export function registerTools(
         ids,
         add: z.array(z.string().min(1)).default([]).describe('Tags to add; a card keeps its others'),
         remove: z.array(z.string().min(1)).default([]).describe('Tags to remove')
-      }
+      },
+      annotations: { destructiveHint: false }
     },
     ({ ids: cardIds, add, remove }) => {
       if (!add.length && !remove.length) throw new Error('Give tags to add or remove')
@@ -680,7 +735,7 @@ export function registerTools(
 
   server.registerTool(
     'suspend_cards',
-    { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) } },
+    { description: description('suspend_cards'), inputSchema: { ids, suspended: z.boolean().default(true) }, annotations: { destructiveHint: false } },
     ({ ids: given, suspended }) => {
       const cardIds = service.knownCards(given)
       return text({
@@ -694,7 +749,7 @@ export function registerTools(
 
   server.registerTool(
     'bookmark_cards',
-    { description: description('bookmark_cards'), inputSchema: { ids, bookmarked: z.boolean().default(true) } },
+    { description: description('bookmark_cards'), inputSchema: { ids, bookmarked: z.boolean().default(true) }, annotations: { destructiveHint: false } },
     ({ ids: given, bookmarked }) => {
       const cardIds = service.knownCards(given)
       return text({
@@ -708,7 +763,7 @@ export function registerTools(
 
   server.registerTool(
     'move_cards',
-    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId } },
+    { description: description('move_cards'), inputSchema: { ids, deck_id: deckId }, annotations: { destructiveHint: false } },
     ({ ids: given, deck_id }) => {
       const target = deckById(deck_id)
       const cardIds = service.knownCards(given)
@@ -737,7 +792,7 @@ export function registerTools(
 
   server.registerTool(
     'undo_change',
-    { description: description('undo_change'), inputSchema: { token: z.number().int() } },
+    { description: description('undo_change'), inputSchema: { token: z.number().int() }, annotations: { destructiveHint: true } },
     ({ token }) => {
       const { relocated } = changing(
         () => undoOnly(service, 'cards', token),
@@ -790,7 +845,8 @@ export function registerTools(
     'answer_card',
     {
       description: description('answer_card'),
-      inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) }
+      inputSchema: { card_id: z.number().int(), rating: z.number().int().min(1).max(4) },
+      annotations: { destructiveHint: false }
     },
     ({ card_id, rating }) => {
       const { leech } = changing(
@@ -809,17 +865,20 @@ function tokenMatches(request: IncomingMessage, token: string): boolean {
   return token.length > 0 && sent.length === expected.length && timingSafeEqual(sent, expected)
 }
 
+type Admit = (request: IncomingMessage) => ((calls: Set<Promise<unknown>>) => McpServer) | null
+
 /** The tool calls each server is still running. */
 const callsOf = new WeakMap<Server, Set<Promise<unknown>>>()
 
 /** An HTTP server for an MCP server on 127.0.0.1, one fresh MCP server per request (the transport runs stateless). */
-function listenMcp(port: number, token: string, build: (calls: Set<Promise<unknown>>) => McpServer): Promise<{ http: Server; port: number } | { error: string }> {
+function listenMcp(port: number, admit: Admit): Promise<{ http: Server; port: number } | { error: string }> {
   let actual = port
   const calls = new Set<Promise<unknown>>()
   // catches its own errors, so its promise never rejects
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!req.url?.startsWith(PATH)) return void res.writeHead(404).end()
-    if (!tokenMatches(req, token)) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
+    const build = admit(req)
+    if (!build) return void res.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end('Missing or wrong token')
     try {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
@@ -900,7 +959,7 @@ export class McpController {
   async start(): Promise<void> {
     const { port, token } = this.config()
     this.error = null
-    const started = await listenMcp(port, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data))
+    const started = await listenMcp(port, (request) => (tokenMatches(request, token) ? (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, true, this.notes, this.data) : null))
     if ('error' in started) this.error = started.error
     else this.server = started.http
   }
@@ -919,7 +978,8 @@ export class McpController {
  * leaves out add_image, which reads files and the web.
  */
 export class InternalMcp {
-  private started: Promise<{ url: string; token: string } | null> | null = null
+  private started: Promise<string | null> | null = null
+  private readonly tokens = new Map<string, string>()
   private server: Server | null = null
   // a second stop, quitting while the settings restart the server, waits for the same tool calls (#203)
   private stopping: Promise<void> = Promise.resolve()
@@ -930,30 +990,59 @@ export class InternalMcp {
     private readonly onChange: (change: ExternalChange) => void,
     private readonly plugins: PluginTools = NO_PLUGIN_TOOLS,
     private readonly notes?: NotesAccess,
-    private readonly data?: DataAccess
+    private readonly data?: DataAccess,
+    private readonly questions: PluginQuestions = new PluginQuestions(() => false)
   ) {}
 
-  endpoint(): Promise<{ url: string; token: string } | null> {
+  async endpoint(pluginId: string): Promise<McpEndpoint | null> {
+    let token = this.tokens.get(pluginId)
+    if (token === undefined) {
+      token = newToken()
+      this.tokens.set(pluginId, token)
+    }
     this.started ??= this.start()
-    return this.started
+    const url = await this.started
+    return url ? { url, token, asksUser: true } : null
   }
 
-  private async start(): Promise<{ url: string; token: string } | null> {
-    const token = newToken()
-    const started = await listenMcp(0, token, (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data))
+  revoke(pluginId: string): void {
+    this.tokens.delete(pluginId)
+    this.questions.denyPlugin(pluginId)
+  }
+
+  private callerOf(request: IncomingMessage): { pluginId: string; token: string } | null {
+    const caller = [...this.tokens].find(([, token]) => tokenMatches(request, token))
+    return caller ? { pluginId: caller[0], token: caller[1] } : null
+  }
+
+  private async confirm({ pluginId, token }: { pluginId: string; token: string }, { wants, text, action }: ToolQuestion, signal: AbortSignal): Promise<boolean> {
+    if (this.tokens.get(pluginId) !== token) return false
+    const name = this.data?.plugins.list().find((plugin) => plugin.id === pluginId)?.name ?? pluginId
+    return this.questions.ask(pluginId, { title: `${shortened(name)} wants to ${wants}`, text, action }, signal)
+  }
+
+  private async start(): Promise<string | null> {
+    const started = await listenMcp(0, (request) => {
+      const caller = this.callerOf(request)
+      if (!caller) return null
+      const confirm: Confirm = (question, signal) => this.confirm(caller, question, signal)
+      return (calls) => buildServer(calls, this.service, this.media, this.onChange, this.plugins, false, this.notes, this.data, confirm)
+    })
     if ('error' in started) {
       console.error('The internal MCP server did not start:', started.error)
       this.started = null
       return null
     }
     this.server = started.http
-    return { url: `http://127.0.0.1:${started.port}${PATH}`, token }
+    return `http://127.0.0.1:${started.port}${PATH}`
   }
 
   async stop(): Promise<void> {
     const server = this.server
     this.server = null
     this.started = null
+    this.tokens.clear()
+    this.questions.denyAll()
     if (server) this.stopping = closeMcp(server)
     await this.stopping
   }

@@ -6,7 +6,7 @@ import { homedir, hostname, platform } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_REQUEST_TIME, type CallRequest, type CallResponse, type EventMessage } from '../shared/rpc'
-import { PLUGIN_EVENTS } from '../shared/plugins'
+import { PLUGIN_EVENTS, type OfferedPluginBlock } from '../shared/plugins'
 import { allowedWindowAction, isWindowAction, type WindowAction } from '../shared/shortcuts'
 import { SMOKE_REPORT_CHANNEL } from '../shared/smoke'
 import type { ExternalChange } from '../shared/api'
@@ -14,12 +14,13 @@ import { fromWire, toWire } from '../shared/wire'
 import { Store } from './db'
 import { EXTENSION } from './deckFile'
 import { SPACE_EXTENSION } from '../shared/spaceFile'
-import { ankiImporter, createHandlers, type Handlers } from './handlers'
+import { ankiImporter, appVersion, createHandlers, type Handlers } from './handlers'
 import { importFromStream, importIntoFolder } from './importInto'
 import { InternalMcp, McpController } from './mcp'
 import { MediaStore } from './media'
 import { hidingMessageContents } from './messageLogs'
 import type { NotesAccess } from './mcpSpaces'
+import { helperPath } from './native'
 import type { DataAccess } from './mcpData'
 import { scrubBackup } from './sync'
 import { DiskLibrary } from './library'
@@ -28,7 +29,9 @@ import { moveToTrash } from './trash'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
+import { loadBlockList } from './pluginBlockList'
 import { PluginManager } from './pluginManager'
+import { PluginQuestions } from './pluginQuestions'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
@@ -39,7 +42,10 @@ import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
 import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
+import { joinLinkOf } from '../shared/sharedSpaces'
 import { EmbeddingCache } from './embeddings'
+import { appSocketPath, handLinkToRunningApp, openLinksFromBrowser, startedWithJoinAddress } from './browserLinks'
+import { takeAddressesFromLaterStarts } from './runningApp'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
@@ -74,6 +80,22 @@ function appDataDirectory(): string {
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
 
+const appSocket = appSocketPath(dataDir)
+const joinAddressAtStart = startedWithJoinAddress()
+if (joinAddressAtStart && (await handLinkToRunningApp(appSocket, joinAddressAtStart))) {
+  process.exit(0)
+  await new Promise(() => {})
+}
+const earlyAddresses: string[] = []
+let takeAddress = (address: string): void => void earlyAddresses.push(address)
+const laterStarts =
+  process.platform !== 'darwin' && !smokeTest
+    ? await takeAddressesFromLaterStarts(appSocket, (address) => takeAddress(address)).catch((error: unknown) => {
+        console.error('links from the browser cannot reach this window', error)
+        return null
+      })
+    : null
+
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
@@ -86,6 +108,7 @@ const personalize = (): void => void service.personalize().catch((error: unknown
 setTimeout(personalize, 2 * 60_000)
 setInterval(personalize, 30 * 60_000)
 
+let windowOpen = false
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
@@ -93,6 +116,8 @@ const emit = (name: string, payload?: unknown): void => {
 
 // the application menu lists the menu items of the plug-ins that work: it is built again when they change
 let refreshMenu = (): void => {}
+
+const pluginSandbox = helperPath('plugin-sandbox', 'pluginSandbox.mjs') ?? undefined
 
 // plug-ins (specs/plugins.md): installed into <data dir>/plugins, checked each time they load, and the app's hooks while on
 const plugins = new PluginManager({
@@ -104,10 +129,13 @@ const plugins = new PluginManager({
     emit(name, payload)
     if (name === PLUGIN_EVENTS.changed) refreshMenu()
   },
-  mcpEndpoint: (): Promise<McpEndpoint | null> => internalMcp.endpoint(),
+  mcpEndpoint: (pluginId: string): Promise<McpEndpoint | null> => internalMcp.endpoint(pluginId),
+  revokeMcp: (pluginId: string) => internalMcp.revoke(pluginId),
   runtime: process.execPath,
+  sandbox: pluginSandbox,
   secrets: systemSecrets('BrainSpace plug-ins'),
-  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
+  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version),
+  loadBlockList: () => loadBlockList(process.env.BRAINSPACE_PLUGIN_BLOCK_LIST)
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
@@ -122,7 +150,7 @@ const mediaServer = await startMediaServer(
   windowUrl
 )
 // the card graph's ways to compare cards: words, and the methods of plug-ins that are on
-const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), {}, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
+const graphMethods = new GraphMethods(join(dataDir, 'plugins'), new EmbeddingCache(join(dataDir, 'embeddings.db')), { sandbox: pluginSandbox, mayStart: (plugin) => plugins.mayRun(plugin.manifest.id) }, (id): boolean => plugins.isUsable(id), () => currentNotes(service, notesFolder))
 // embeddings of cards deleted and plug-ins removed since the last run; after the window is up, as it scans all cards
 setTimeout(() => graphMethods.prune(service), 10_000)
 
@@ -138,7 +166,7 @@ const onMcpChange = (change: ExternalChange): void => {
 const stopWatchingOutside = watchOutsideChanges(store, () => emit('data:changed'))
 
 // what the window tells of the blocks that plug-ins offer for a space, for the MCP tool that lists them
-let pluginBlocks: { pluginId: string; id: string; title: string }[] = []
+let pluginBlocks: OfferedPluginBlock[] = []
 // and of what the window shows now
 let currentView: { kind: string; deckId?: number | null; path?: string } | null = null
 const notesAccess: NotesAccess = { notes: () => currentNotes(service, notesFolder), trash: (path) => Utils.moveToTrash(path), pluginBlocks: () => pluginBlocks, currentView: () => currentView }
@@ -146,13 +174,7 @@ const dataAccess: DataAccess = {
   importAnki,
   sync: { status: () => sync.status(), now: () => sync.now() },
   plugins: { list: () => plugins.list(), setEnabled: (id, on) => plugins.setEnabled(id, on) },
-  appVersion: async () => {
-    try {
-      return (await Updater.getLocalInfo()).version
-    } catch {
-      return ''
-    }
-  },
+  appVersion,
   backup: async (path) => {
     await store.backup(path)
     // without the sync's secrets and state: a restored copy sets sync up anew
@@ -160,12 +182,18 @@ const dataAccess: DataAccess = {
   }
 }
 const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
+const pluginQuestions = new PluginQuestions((question) => {
+  emit('mcp:question', question)
+  return windowOpen
+})
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess, pluginQuestions)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
-const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash: (file) => moveToTrash(file, (f) => Utils.moveToTrash(f)) })
+const trash = (file: string): Promise<string | null> => moveToTrash(file, (f) => Utils.moveToTrash(f))
+const library = new DiskLibrary({ service, notes: () => currentNotes(service, notesFolder), trash })
 const sync = new SyncController({
   library,
+  trash,
   store,
   service,
   media,
@@ -177,9 +205,12 @@ const sync = new SyncController({
   },
   emit: (status) => emit('sync:status', status),
   onPresence: (presence) => emit('sync:presence', presence),
-  changed: () => {
-    emit('data:changed')
-    void settleSubdecks()
+  onSharedSpaces: (spaces) => emit('sharedSpaces:changed', spaces),
+  onSpaceActivity: (space) => emit('spaceActivity:changed', space),
+  onLiveNote: (session) => emit('sharedSpaces:liveChanged', session),
+  changed: (change) => {
+    emit('data:changed', change)
+    if (!change || change.cards) void settleSubdecks()
   },
   // a sync server's sign-in page, in a window of its own: sandboxed, so the page cannot reach the app
   openLogin: (url, onClosed) => {
@@ -195,6 +226,7 @@ const sync = new SyncController({
     }
   },
   openExternal: (url) => void Utils.openExternal(url),
+  showApp: () => win?.activate(),
   // a readable name for this device in the server's list of sign-ins
   deviceName: () => hostname() || platform()
 })
@@ -202,7 +234,20 @@ const sync = new SyncController({
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
 let openedFile: string | null = null
+let openedLink: string | null = joinAddressAtStart && joinLinkOf(joinAddressAtStart)
+const openJoinAddress = (address: string): boolean => {
+  const link = joinLinkOf(address)
+  if (!link) return false
+  openedLink = link
+  emit('sharedSpaces:linkOpened')
+  return true
+}
+takeAddress = (address) => {
+  if (openJoinAddress(address)) win?.activate()
+}
+earlyAddresses.forEach(takeAddress)
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
+  if (openJoinAddress(e.data.url)) return
   const url = new URL(e.data.url)
   if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
@@ -212,6 +257,11 @@ const takeOpenedFile = (): string | null => {
   const path = openedFile
   openedFile = null
   return path
+}
+const takeOpenedLink = (): string | null => {
+  const link = openedLink
+  openedLink = null
+  return link
 }
 
 // TODO(remove after v0.4): with Service.foldersFromSubdecks. How far the move from subdecks to folders is, for a
@@ -250,9 +300,9 @@ const runMigration = async (): Promise<void> => {
 
 const handlers: Handlers = {
   'migration:progress': () => subdeckMigration,
-  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
+  ...createHandlers({ service, store, media, mcp, hooks: plugins, plugins, sync, graphMethods, mediaBase: mediaServer.base, takeOpenedFile, takeOpenedLink, importAnki, importInto: (path, into) => importIntoFolder({ path, into, service, media, notes: currentNotes(service, notesFolder), importAnki }) }, emit),
   ...appleCalendarHandlers(service),
-  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined) }),
+  ...notesHandlers(service, notesFolder, { media, importAnki, changed: () => emit('data:changed', undefined), annotated: () => sync.libraryTouched() }),
   // the buttons of the app's own title bar (Linux)
   ...windowHandlers(() => win, process.platform)
 }
@@ -293,6 +343,11 @@ win = new BrowserWindow({
   titleBarStyle: titleBarStyle(process.platform),
   preload: smokeTest ? smokePreload : null,
   rpc
+})
+windowOpen = true
+win.on('close', () => {
+  windowOpen = false
+  pluginQuestions.denyAll()
 })
 Electrobun.events.on(`new-window-open-${win.webview.id}`, (e: { data: { detail: unknown } }) => {
   const url = webAddressOfNewWindow(e.data.detail)
@@ -346,8 +401,18 @@ handlers['app:currentView'] = (view: typeof currentView) => {
   currentView = view && typeof view.kind === 'string' ? { kind: view.kind, ...(typeof view.deckId === 'number' || view.deckId === null ? { deckId: view.deckId } : {}), ...(typeof view.path === 'string' ? { path: view.path } : {}) } : null
 }
 handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
-  pluginBlocks = Array.isArray(list) ? list.map((b) => ({ pluginId: String(b.pluginId), id: String(b.id), title: String(b.title) })) : []
+  pluginBlocks = Array.isArray(list)
+    ? list.map((b) => ({
+        pluginId: String(b.pluginId),
+        pluginName: String(b.pluginName),
+        id: String(b.id),
+        title: String(b.title),
+        ...(typeof b.description === 'string' && { description: b.description })
+      }))
+    : []
 }
+handlers['mcp:question'] = () => pluginQuestions.current()
+handlers['mcp:answerQuestion'] = (id: unknown, allowed: unknown) => pluginQuestions.answer(String(id), allowed === true)
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
@@ -357,6 +422,14 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
+
+if (!smokeTest) {
+  const refreshBlockList = (): void => {
+    if (plugins.list().length > 0) void plugins.refreshBlockList()
+  }
+  setTimeout(refreshBlockList, 5_000)
+  setInterval(refreshBlockList, 60 * 60_000)
+}
 
 const remind = (): void => {
   try {
@@ -376,6 +449,8 @@ if (!smokeTest) {
 }
 Utils.onNotificationClick(() => win?.activate())
 
+if (!smokeTest) openLinksFromBrowser(!dev).catch((error: unknown) => console.error('registering for links from the browser failed', error))
+
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) void library.detectCloud().finally(() => sync.start())
 
@@ -384,6 +459,7 @@ const shutDown = async (): Promise<void> => {
   plugins.stop()
   graphMethods.stop()
   stopWatchingOutside()
+  laterStarts?.close()
   await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
 }
 Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {

@@ -172,7 +172,7 @@ describe('cards', () => {
     service.updateCard(card.id, { deckId: 1, front: 'Hund', back: 'dog (animal)', tags: 'b, a b' })
     expect(service.searchCards('animal', null)[0]).toMatchObject({ tags: 'b a', kind: 'new' })
     expect(service.searchCards('nomatch', null)).toHaveLength(0)
-    expect(service.searchCards('100%', null)).toHaveLength(0) // LIKE wildcards are escaped
+    expect(service.searchCards('100%', null)).toHaveLength(0)
 
     service.setSuspended([card.id], true)
     expect(service.study(1).item).toBeNull()
@@ -291,6 +291,40 @@ describe('bookmarks', () => {
     expect(fronts('is:bookmarked', sub.id)).toEqual(['apricot'])
     expect(fronts('fruit')).toEqual(['apple', 'apricot', 'banana'])
     expect(fronts('is:bookmarkedish')).toEqual([])
+  })
+
+  it('searches by each word, best match first and newest first among equals', () => {
+    const inBack = add('Deep learning', 'uses a neural network')
+    const scattered = add('Networks: how neural ones learn')
+    const older = add('Neural network')
+    const newer = add('Neural networks')
+    add('Neural', 'only one of the words')
+
+    const ids = (query: string, deckId: number | null = null, limit?: number) => service.searchCards(query, deckId, limit).map((c) => c.id)
+    expect(ids('neural network')).toEqual([newer.id, older.id, inBack.id, scattered.id])
+    expect(ids('NEURAL-NETWORK')).toEqual([newer.id, older.id, inBack.id])
+    for (const limit of [1, 2, 3]) expect(ids('neural network', null, limit)).toEqual(ids('neural network').slice(0, limit))
+    const other = service.createDeck('Other')
+    expect(ids('neural network', other.id)).toEqual([])
+    service.setBookmarked([scattered.id], true)
+    expect(ids('is:bookmarked neural network')).toEqual([scattered.id])
+    expect(ids('-')).toEqual([])
+  })
+
+  it('searches what a card says now, after it was edited, deleted and brought back', () => {
+    const card = add('Hund', 'dog')
+    const other = add('Katze', 'cat')
+    const fronts = (query: string) => service.searchCards(query, null).map((c) => c.front)
+    expect(fronts('hund')).toEqual(['Hund'])
+
+    service.updateCard(card.id, { deckId: 1, front: 'Welpe', back: 'puppy', tags: 'tiere' })
+    expect(fronts('hund')).toEqual([])
+    expect(fronts('tiere puppy')).toEqual(['Welpe'])
+
+    const deleted = service.deleteCards([card.id, other.id])
+    expect(fronts('welpe')).toEqual([])
+    service.undoChange(deleted)
+    expect(fronts('welpe')).toEqual(['Welpe'])
   })
 
   it('shows the bookmark in the study session, on the answer and the question alike', () => {
@@ -1829,7 +1863,7 @@ describe('card types', () => {
     now += 30 * DAY
     service.setSetting('cardTypes', { pluginTypes: false })
     expect([...asked()]).toEqual(['basic'])
-    expect(service.getCard(1)?.variants).toEqual([spell])
+    expect(service.getCard(1).variants).toEqual([spell])
   })
 
   it('asks the plug-in card types when a list of decks is studied, as when one deck is', () => {
@@ -1916,8 +1950,8 @@ describe('shared content folders', () => {
     const card = service.addCard({ deckId: 1, front: 'Q', back: chip('Chemistry/Week 1.pdf'), tags: '' })
     const other = service.addCard({ deckId: 1, front: 'Q', back: chip('Physics/Week 1.pdf'), tags: '' })
     service.relocatePdfRefs('Chemistry', 'Archive/Chemistry')
-    expect(service.getCard(card.id)?.back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
-    expect(service.getCard(other.id)?.back).toBe(chip('Physics/Week 1.pdf'))
+    expect(service.getCard(card.id).back).toBe(chip('Archive/Chemistry/Week 1.pdf'))
+    expect(service.getCard(other.id).back).toBe(chip('Physics/Week 1.pdf'))
   })
 
   it('tracks folder renames and moves, and returns decks to top level after trashing a folder', () => {
@@ -1927,7 +1961,6 @@ describe('shared content folders', () => {
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBe('Chemistry/Week 1/Basics')
     service.relocateDeckFolders('Chemistry/Week 1', null)
     expect(service.decks().find((d) => d.id === deck.id)?.folderPath).toBeNull()
-    expect(service.decks().find((d) => d.id === deck.id)).toBeDefined()
   })
 
   it('clears old folder placement when moving into another deck', () => {

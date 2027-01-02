@@ -6,8 +6,7 @@ import { serviceHandlers } from '../../src/main/serviceHandlers'
 import type { Service } from '../../src/main/service'
 import { dispatch, unavailable, windowHost, workerCall, type FromWorker, type HostResponse, type WorkerRequest, type WorkerResponse } from './dispatch'
 import { fileHandlers } from './fileHandlers'
-import { syncChannels } from './sync'
-import type { SyncCore } from '../../src/sync/controller'
+import { syncChannels, type PhoneSync } from './sync'
 
 /** A worker that answers through `dispatch`, as worker.ts does. */
 function fakeWorker(handlers: Handlers) {
@@ -62,9 +61,9 @@ describe('requests to the database worker', () => {
   })
 
   it('knows which channels need the desktop app', () => {
-    for (const channel of ['plugin:list', 'mcp:status', 'data:import', 'data:backup'])
+    for (const channel of ['plugin:list', 'mcp:status', 'sharedSpaces:share', 'sharedSpaces:leave', 'data:import', 'data:backup'])
       expect(unavailable(channel)).toBe(true)
-    for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile'])
+    for (const channel of ['decks:list', 'study:answer', 'media:saveImage', 'settings:get', 'data:importApkg', 'data:openDeckFile', 'sharedSpaces:join', 'sharedSpaces:takeOpenedLink'])
       expect(unavailable(channel)).toBe(false)
   })
 
@@ -78,8 +77,8 @@ describe('requests to the database worker', () => {
       () => () => () => {}
     )
     // what the mobile bridge answers itself (mobile/src/bridge.ts)
-    const local = ['sync:chooseFolder', 'app:mediaBase', 'app:info', 'migration:progress', 'app:copyText', 'app:openExternal', 'media:saveImage', 'media:convertHeic', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg']
-    const worker = [...Object.keys(serviceHandlers({} as Service, NO_HOOKS)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0])), ...Object.keys(syncChannels({} as SyncCore, {} as Service))]
+    const local = ['sync:chooseFolder', 'app:mediaBase', 'app:info', 'migration:progress', 'app:copyText', 'app:openExternal', 'media:saveImage', 'media:convertHeic', 'data:openDeckFile', 'data:exportDeckFile', 'data:importApkg', 'sharedSpaces:takeOpenedLink', 'sharedSpaces:clipboardLink']
+    const worker = [...Object.keys(serviceHandlers({} as Service, NO_HOOKS)), ...Object.keys(fileHandlers({} as Parameters<typeof fileHandlers>[0])), ...Object.keys(syncChannels({} as PhoneSync, {} as Service))]
     const missing = channels.filter((c) => !unavailable(c) && !local.includes(c) && !c.startsWith('window:') && !worker.includes(c))
     expect(missing).toEqual([])
   })

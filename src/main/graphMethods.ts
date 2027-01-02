@@ -169,9 +169,10 @@ export class GraphMethods {
     return ready
   }
 
-  /** The plug-in's process, one per installed version. */
+  /** The plug-in's process, one per installed version and what it may do. */
   private process(plugin: InstalledPlugin): PluginProcess {
-    const key = `${plugin.dir}@${plugin.manifest.version}`
+    const { version, api, main, permissions } = plugin.manifest
+    const key = JSON.stringify([plugin.dir, version, api, main, permissions])
     let p = this.processes.get(key)
     if (!p) {
       p = new PluginProcess(plugin, this.options)

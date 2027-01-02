@@ -12,14 +12,19 @@ export function PluginNotices({ onOpenManager }: { onOpenManager: () => void }) 
   useEffect(() => {
     const add = (notice: PluginNotice): void => setNotices((list) => [...list.filter((n) => n.id !== notice.id), notice])
     let live = true
-    window.api
-      .pluginNotices?.()
-      .then((missed) => live && missed.forEach(add))
-      .catch(() => {})
+    const load = (): void => {
+      window.api
+        .pluginNotices?.()
+        .then((current) => live && setNotices([...current]))
+        .catch(() => {})
+    }
+    load()
     const off = window.api.onPluginNotice?.(add)
+    const offChanged = window.api.onPluginsChanged?.(load)
     return () => {
       live = false
       off?.()
+      offChanged?.()
     }
   }, [])
 

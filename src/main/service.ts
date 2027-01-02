@@ -16,7 +16,6 @@ import type {
   Counts,
   DeckOptions,
   FolderOptions,
-  ExportResult,
   FsrsFitStatus,
   GraphPositions,
   ImportProgress,
@@ -28,6 +27,7 @@ import { cardsFromRows, normalizeTags, parseCsv, toCsv, variantsCell, type Impor
 import { findFolder } from '../shared/folders'
 import { frontKey } from '../shared/frontKey'
 import { isWithin, movedPath, type NoteEntry } from '../shared/notes'
+import { isPrivateFolder, movesIntoShared, readSharedSpaces, relocateSharedSpaces, SHARED_SPACES_SETTING, sharedByMove, sharedWith } from '../shared/sharedSpaces'
 import { readSpaces, relocateSpaces } from '../shared/spaces'
 import { relinkPdfCardRefs } from '../shared/pdfs'
 import { isReservedName } from '../shared/notes'
@@ -73,7 +73,6 @@ import {
   type PastAnswer
 } from './study'
 
-/** Cards per search; the list asks for more as it scrolls. */
 /** The decks studying was started in, newest first. */
 const RECENT_SETTING = 'recentDecks'
 /** The FSRS parameters fitted to the user's answers (see `personalize`). */
@@ -86,6 +85,7 @@ const MAX_FIT_ANSWERS = 20_000
 const FIT_ENABLED_SETTING = 'fsrsFitEnabled'
 /** How much better (relative log loss) the fit has to predict held-out answers to replace the defaults: less is noise. */
 const MIN_GAIN = 0.005
+/** Cards per search; the list asks for more as it scrolls. */
 const SEARCH_LIMIT = 200
 const SEARCH_MAX = 20_000
 const MAX_ANSWER_MS = 60_000
@@ -114,7 +114,6 @@ export interface CardChange {
   variants?: Variant[]
 }
 
-/** A card's tags as a list. */
 const tagList = (tags: string): string[] => tags.split(/\s+/).filter(Boolean)
 
 function cleanCard(input: CardInput): CardInput {
@@ -203,8 +202,6 @@ export class Service {
     private readonly store: Store,
     private readonly clock: () => number = Date.now
   ) {}
-
-  // --- decks ---
 
   /** Every deck in tree order: each deck is followed by its subdecks, siblings sorted by name. */
   decks(): DeckInfo[] {
@@ -450,12 +447,36 @@ export class Service {
       Object.fromEntries(Object.entries(limits).flatMap(([path, o]) => (!isWithin(path, from) ? [[path, o]] : to === null ? [] : [[movedPath(path, from, to), o]])))
     )
     const folders = this.deckFolders()
+    const spaces = readSharedSpaces(this.settings()[SHARED_SPACES_SETTING])
     for (const [id, path] of Object.entries(folders)) {
       if (!isWithin(path, from)) continue
-      if (to === null) delete folders[id]
+      const space = sharedWith(spaces, path)
+      if (to === null && space) folders[id] = isWithin(space.path, from) ? path : space.path
+      else if (to === null) delete folders[id]
       else folders[id] = movedPath(path, from, to)
     }
     this.setSetting('deckFolders', folders)
+    if (to === null || !spaces.some((mount) => isWithin(mount.path, from))) return
+    this.setSetting(SHARED_SPACES_SETTING, Object.fromEntries(relocateSharedSpaces(spaces, from, to).map(({ doc, path }) => [doc, path])))
+  }
+
+  checkRename(path: string): void {
+    if (isPrivateFolder(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path)) throw new Error('The folder “Only for me” of a shared space keeps its name.')
+  }
+
+  checkFolderMove(path: string, folder: string): void {
+    if (movesIntoShared(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)) throw new Error('A shared space cannot be inside another shared space.')
+  }
+
+  spaceThatWouldGet(path: string, folder: string): string | null {
+    return sharedByMove(readSharedSpaces(this.settings()[SHARED_SPACES_SETTING]), path, folder)?.path ?? null
+  }
+
+  folderOfDeck(id: number): string | null {
+    const decks = new Map(this.decks().map((deck) => [deck.id, deck]))
+    let deck = decks.get(id)
+    while (deck?.parentId != null) deck = decks.get(deck.parentId)
+    return deck ? (this.deckFolders()[deck.id] ?? null) : null
   }
 
   /** Keeps the PDF references in cards pointing at a PDF or folder that was moved or renamed. */
@@ -516,8 +537,6 @@ export class Service {
       throw e
     }
   }
-
-  // --- cards ---
 
   addCard(input: CardInput): CardView {
     return view(this.store.addCard(cleanCard(input), this.clock()))
@@ -688,7 +707,6 @@ export class Service {
     })
   }
 
-  /** Undoes a change to cards, or deleting a deck. */
   moveCards(ids: number[], deckId: number): number {
     if (!this.store.listDecks().some((d) => d.id === deckId)) throw new Error('That deck does not exist')
     return this.undoable(ids, () => this.store.moveCards(ids, deckId))
@@ -716,6 +734,26 @@ export class Service {
   rememberedSettings(token: number): string[] | null {
     const snapshot = this.undoStack.get(token)
     return snapshot && 'settings' in snapshot ? Object.keys(snapshot.settings) : null
+  }
+
+  takesBackImport(token: number): boolean {
+    const snapshot = this.undoStack.get(token)
+    return snapshot !== undefined && ('imported' in snapshot || 'folderImport' in snapshot)
+  }
+
+  cardsOfUndo(token: number): { ids: number[]; deck?: string; onlyBookmarks: boolean } {
+    const snapshot = this.undoStack.get(token)
+    if (snapshot && 'bookmarks' in snapshot) return { ids: snapshot.bookmarks.map(({ id }) => id), onlyBookmarks: true }
+    if (snapshot && 'cards' in snapshot) return { ids: snapshot.cards.cards.map(({ id }) => id), deck: snapshot.decks?.[0].name, onlyBookmarks: false }
+    return { ids: [], onlyBookmarks: false }
+  }
+
+  replacedByUndo(token: number): unknown {
+    const snapshot = this.undoStack.get(token)
+    if (snapshot && 'bookmarks' in snapshot) return snapshot.bookmarks.map(({ id }) => this.store.getCard(id)?.bookmarked)
+    if (snapshot && 'cards' in snapshot) return this.store.snapshot(snapshot.cards.cards.map((card) => card.id)).cards
+    const settings = this.settings()
+    return this.rememberedSettings(token)?.map((key) => settings[key])
   }
 
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
@@ -768,7 +806,7 @@ export class Service {
     const total = deckId === null ? this.store.cardStatRows(null).length : this.store.cardCount(deckId)
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     const start = Math.max(Math.trunc(offset) || 0, 0)
-    return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
+    return { total, cards: this.store.cardPage(deckId, n, start).map(record) }
   }
 
   /** Every card of the decks and their subdecks, in creation order, for printing. */
@@ -776,7 +814,6 @@ export class Service {
     return this.store.cardsForExport(deckIds).map(record)
   }
 
-  /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)
@@ -787,8 +824,6 @@ export class Service {
     const same = key && this.store.cardsForExport(deckId).find((card) => card.id !== exceptId && frontKey(card.front) === key)
     return same ? record(same) : null
   }
-
-  // --- studying ---
 
   /**
    * The decks studied last, newest first: the decks studying was started in (a parent deck stands for its
@@ -1055,7 +1090,7 @@ export class Service {
     // the intervals shown must come from the same options
     const own = card.deckId === studied ? config : this.schedulingConfig(card.deckId)
     const states = schedulingStates(this.remembered(card, own), now, own)
-    const label = (key: keyof typeof states): string => describeInterval(states[key], now, own)
+    const label = (key: keyof typeof states): string => describeInterval(states[key])
     return {
       card: view(card),
       intervals: [label('again'), label('hard'), label('good'), label('easy')],
@@ -1120,7 +1155,7 @@ export class Service {
     if (!card) throw new Error(`card ${cardId} not found`)
     const config = this.store.deckConfig(card.deckId)
     const states = schedulingStates(card, now, config)
-    const label = (key: keyof typeof states): string => describeInterval(states[key], now, config)
+    const label = (key: keyof typeof states): string => describeInterval(states[key])
     return [label('again'), label('hard'), label('good'), label('easy')]
   }
 
@@ -1217,8 +1252,6 @@ export class Service {
     return this.store.cardsForExport(deckId).map(({ id, deckId, front, back, tags }) => ({ id, deckId, front, back, tags }))
   }
 
-  // --- settings ---
-
   knownDeck(deckId: number | null | undefined): number | null {
     if (deckId === null || deckId === undefined) return null
     if (!this.store.deckExists(deckId)) throw new Error(`There is no deck ${deckId}`)
@@ -1236,13 +1269,15 @@ export class Service {
     return this.store.settings()
   }
 
+  setting(key: string): unknown {
+    return this.store.setting(key)
+  }
+
   setSetting(key: string, value: unknown): void {
     if (!/^[a-z][a-zA-Z]*$/.test(key)) throw new Error(`invalid setting ${key}`)
     this.store.setSetting(key, value)
     if (key === CALENDAR_SETTING) this.onCalendarChange?.()
   }
-
-  // --- import / export ---
 
   importText(text: string, deckId: number): ImportResult {
     this.knownDeck(deckId)
@@ -1324,5 +1359,3 @@ export class Service {
     return { text: toCsv(rows), count: cards.length }
   }
 }
-
-export type { ExportResult }

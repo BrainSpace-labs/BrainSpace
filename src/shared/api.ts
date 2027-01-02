@@ -1,14 +1,19 @@
 import type { AppleRequest, AppleResult } from './appleCalendar'
 import type { Heatmap, Stats } from '../main/stats'
+import type { DataChange } from './dataChange'
 import type { McpConfig, McpStatus } from './mcpTools'
 import type { NoteBacklink, NoteDates, NoteEntry, NoteMatch } from './notes'
 import type { PdfAnnotation, PdfAnnotationInput, PdfAnnotationPatch, PdfFile, PdfMatch } from './pdfs'
+import type { SharedSpacesApi } from './sharedSpaces'
+import type { LiveNotesApi } from './liveNotes'
+import type { SpaceActivityApi } from './spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
-import type { InstallPreview, InstallResult, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import type { InstallPreview, InstallResult, OfferedPluginBlock, PluginInfo, PluginNotice, PluginQuestion, PluginUiSource } from './plugins'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
+import type { CalendarChange } from './calendar'
 import type { Presentation, TypedJudgement, Variant, VariantType } from './cardTypes'
 import type { WindowAction } from './shortcuts'
 
@@ -433,7 +438,7 @@ export interface AppInfo {
   icon?: string
 }
 
-export interface BrainSpaceApi {
+export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNotesApi {
   /** Where card images are served, see `mediaUrl`. */
   mediaBase(): Promise<string>
   /** Puts text on the clipboard (the window's own clipboard API is not available to it). */
@@ -536,6 +541,7 @@ export interface BrainSpaceApi {
   /** App-wide settings stored in the database, e.g. `appearance` and `dashboard`. */
   settings(): Promise<Record<string, unknown>>
   setSetting(key: string, value: unknown): Promise<void>
+  changeCalendarEvents(change: CalendarChange): Promise<void>
 
   /**
    * Each of these opens a native file dialog and resolves to null when cancelled. Exports ask for the folder
@@ -581,6 +587,7 @@ export interface BrainSpaceApi {
   syncConnect(input: SyncConnect): Promise<SyncConnected>
   syncNow(): Promise<SyncStatus>
   syncSetFiles(on: boolean): Promise<SyncStatus>
+  syncSendHeldBack(): Promise<SyncStatus>
   /** Sets another sync password on an encrypted target; the recovery key and the other devices keep working. */
   syncChangePassword(place: SyncPlace, password: string): Promise<SyncStatus>
   /** After a start on a device without a keychain: the sync password (or recovery key), and the WebDAV password where it is asked for. */
@@ -599,6 +606,7 @@ export interface BrainSpaceApi {
   syncStopSignIn(): Promise<void>
   /** Who a deck is shared with, and whether it can be shared (top-level decks, with a sync server). */
   syncShareInfo(deckId: number): Promise<SyncShare>
+  syncDeckSharedAlone(deckId: number): Promise<boolean>
   /** Finds another user of the server and the short code of their key. */
   syncSharePerson(name: string): Promise<SyncPerson>
   /** `confirmed` is the code of the key the user was shown (SyncPerson.fingerprint). With `invite`, the user is invited first and gets nothing until they accept. */
@@ -613,6 +621,7 @@ export interface BrainSpaceApi {
   syncRestoreCardVersion(cardId: number, version: SyncCardVersion): Promise<void>
   /** Tells the deck's other members that this user is editing the card now; never called while studying. */
   syncPresence(cardId: number): Promise<void>
+  onSignInLost(handler: () => void): () => void
   /** Another member's presence in a shared deck, as it arrives. */
   onSyncPresence(handler: (presence: SyncPresence) => void): () => void
   /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
@@ -731,11 +740,11 @@ export interface BrainSpaceApi {
   /** Tells the main process what the window shows, for the MCP tool that tells an assistant where the user is. */
   setCurrentView(view: { kind: string; deckId?: number | null; path?: string }): Promise<void>
   /** Tells the main process which plug-in blocks a space can show, for the MCP tool that lists them. */
-  setPluginBlocks(blocks: { pluginId: string; id: string; title: string }[]): Promise<void>
+  setPluginBlocks(blocks: OfferedPluginBlock[]): Promise<void>
   setMenuSpaces(spaces: { path: string; name: string; favorite?: boolean }[]): Promise<void>
   onMenu(handler: (command: MenuCommand) => void): () => void
   /** Called when data changed outside the window (through MCP). Returns the unsubscribe function. */
-  onDataChanged(handler: () => void): () => void
+  onDataChanged(handler: (change?: DataChange) => void): () => void
   /** An AI assistant changed something through the MCP server (not the study assistant, which shows its own steps). */
   onExternalChange(handler: (change: ExternalChange) => void): () => void
   /** The progress of `importDeckFile`. Returns the unsubscribe function. */
@@ -780,11 +789,17 @@ export interface BrainSpaceApi {
   pluginStageFolder(): Promise<InstallPreview | null>
   /** Installs or updates with a staged plug-in; it is checked and turned on, or rolled back. */
   pluginInstall(token: string): Promise<InstallResult>
+  pluginReview(id: string): Promise<InstallPreview>
+  pluginDeveloperMode(): Promise<boolean>
+  pluginSetDeveloperMode(on: boolean): Promise<void>
   /** Removes a staged plug-in the user did not want. */
   pluginDiscardStaged(token: string): Promise<void>
   /** The plug-ins turned off that the user has not been told about yet. */
   pluginNotices(): Promise<PluginNotice[]>
   pluginDismissNotice(id: string): Promise<void>
+  pluginQuestion(): Promise<PluginQuestion | null>
+  answerPluginQuestion(id: string, allowed: boolean): Promise<void>
+  onPluginQuestion(handler: (question: PluginQuestion | null) => void): () => void
   /** Imports a file in a plug-in's format into the deck; asks for the file, null when cancelled. */
   importPlugin(pluginId: string, formatId: string, deckId: number): Promise<ImportResult | null>
   /** Exports a deck (null: all cards) in a plug-in's format; null when cancelled. */

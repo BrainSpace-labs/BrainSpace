@@ -39,6 +39,15 @@ it('serves decks, cards, studying and settings by channel name', async () => {
   expect(await call<Record<string, unknown>>('settings:get')).toMatchObject({ theme: 'dark' })
 })
 
+it('changes the calendar by event id, without rewriting the events it does not name', async () => {
+  const exam = { id: 'final', kind: 'exam', title: 'Final', date: '2027-02-03', time: '09:30', room: '', space: null }
+  const block = { id: 'review', kind: 'block', title: 'Review', date: '2027-01-20', time: '14:00', minutes: 60, done: false, space: null }
+  await call('settings:set', 'calendar', [exam, { ...block, id: 'old' }])
+  await call('calendar:change', { upsert: [block], remove: ['old'] })
+  expect(await call<Record<string, unknown>>('settings:get')).toMatchObject({ calendar: [exam, block] })
+  expect(() => call('calendar:change', { upsert: 'final', remove: [] })).toThrow('upsert')
+})
+
 it('answers card type requests without a plug-in with a clear error', async () => {
   await expect(call('cardTypes:suggest', 'f', 'b', ['choice'])).rejects.toThrow('No plug-in suggests')
   await expect(call('cardTypes:judge', 'q', 'a', 'b')).rejects.toThrow('No plug-in judges')
@@ -49,7 +58,7 @@ it('has nothing that needs files, windows or the system', () => {
 })
 
 it('is all a plug-in’s script can reach, and nothing else', async () => {
-  const host = hostHandler('p', { handlers: () => handlers, settings: new PluginSettings(join(dir, 'plugin-data')), mediaDir: dir, mcp: () => null, changed: () => {}, callPlugin: () => Promise.reject(new Error('no plug-ins here')) })
+  const host = hostHandler('p', { api: 1, permissions: [], handlers: () => handlers, settings: new PluginSettings(join(dir, 'plugin-data')), mediaDir: dir, mcp: () => null, changed: () => {}, callPlugin: () => Promise.reject(new Error('no plug-ins here')) })
   expect(((await host('invoke', ['decks:list'])) as DeckInfo[]).length).toBe(1)
   await expect(host('invoke', ['data:backup'])).rejects.toThrow('may not call')
   await expect(host('invoke', ['plugin:list'])).rejects.toThrow('may not call')

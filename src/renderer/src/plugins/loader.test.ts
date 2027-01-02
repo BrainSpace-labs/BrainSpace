@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import type { BrainSpaceApi } from '../../../shared/api'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
-import type { PluginModule } from '../../../shared/pluginUi'
+import type { PluginModule, PluginUiApi } from '../../../shared/pluginUi'
 import { domEnv, PluginLoader, type LoaderEnv } from './loader'
 import { registry } from './registry'
+import { services } from './services'
 
 const source = (over: Partial<PluginUiSource> = {}): PluginUiSource => ({
   id: 'demo',
@@ -22,6 +23,7 @@ const info = (over: Partial<PluginInfo> = {}): PluginInfo => ({
   name: 'Demo',
   version: '1.0.0',
   author: '',
+  api: 1,
   description: '',
   icon: null,
   extends: ['page'],
@@ -85,6 +87,7 @@ beforeEach(() => {
 
 afterEach(() => {
   registry.clear()
+  services.clear()
   vi.useRealTimers()
 })
 
@@ -114,6 +117,7 @@ describe('loading a plug-in’s window module', () => {
     expect(await seen!.fileUrl('a b.png')).toBe('http://127.0.0.1:1234/token/plugin/demo/files/a%20b.png')
     expect(await seen!.uploadUrl()).toBe('http://127.0.0.1:1234/token/plugin/demo/upload')
     expect(seen!.app).toBe(window.api)
+    expect(await seen!.calls.mediaBase()).toBe('http://127.0.0.1:1234/token')
   })
 
   it('only passes on messages of its own plug-in and event', async () => {
@@ -435,6 +439,44 @@ describe('plug-ins that need each other', () => {
   })
 })
 
+describe('services between plug-ins', () => {
+  it('lets one plug-in offer a service that another calls, and drops it when the provider is unloaded', async () => {
+    let consumer!: Parameters<PluginModule['activate']>[0]
+    modules.provider = {
+      activate: (api) =>
+        void api.services.provide({
+          kind: 'chat',
+          id: 'echo',
+          title: 'Echo',
+          run: (input, call) => {
+            call.emit('seen')
+            return Promise.resolve(input)
+          }
+        })
+    }
+    modules.consumer = { activate: (api) => void (consumer = api) }
+    const providerSource = source({ id: 'provider', extends: ['service'] })
+    const providerInfo = info({ id: 'provider', extends: ['service'] })
+    await loader.sync([providerSource, source({ id: 'consumer' })], [providerInfo, info({ id: 'consumer' })])
+    expect(report).toHaveBeenCalledWith('provider', true, null)
+
+    const parts: unknown[] = []
+    const answer = await consumer.services.call({ pluginId: 'provider', kind: 'chat', id: 'echo' }, 'hi', { onPart: (part) => parts.push(part) })
+    expect(answer).toBe('hi')
+    expect(parts).toEqual(['seen'])
+    expect(consumer.services.list('chat').map((s) => s.pluginId)).toEqual(['provider'])
+
+    await loader.sync([source({ id: 'consumer' })], [info({ id: 'consumer' })])
+    expect(consumer.services.list('chat')).toEqual([])
+  })
+
+  it('fails a plug-in that offers a service without “service” in its extends', async () => {
+    modules.demo = { activate: (api) => void api.services.provide({ kind: 'chat', id: 'echo', title: 'Echo', run: () => Promise.resolve(null) }) }
+    await loader.sync([source()], [info()])
+    expect(report).toHaveBeenCalledWith('demo', false, expect.stringContaining('does not declare it in "extends" of plugin.json'))
+  })
+})
+
 describe('a plug-in instance that is no longer live', () => {
   it('ignores what an activate registers after it timed out, and removes nothing a new instance added', async () => {
     vi.useFakeTimers()
@@ -477,6 +519,31 @@ describe('the optional deactivate of a plug-in', () => {
     const handler = vi.fn()
     late.on('tick', handler)
     expect(subscribe).toHaveBeenCalledTimes(0)
+  })
+
+  it('refuses the app calls of an unloaded instance, also from its deactivate', async () => {
+    const answer = vi.fn(() => Promise.resolve({ reviewId: 1, leech: false, suspended: false }))
+    const changeCalendarEvents = vi.fn(() => Promise.resolve())
+    Object.assign(window.api, { answer, changeCalendarEvents })
+    let late!: PluginUiApi
+    let last: Promise<unknown> | undefined
+    modules.demo = {
+      activate: (api) => void (late = api),
+      deactivate: () => {
+        last = late.calls.answer(2, 3, 100)
+        last.catch(() => {})
+      }
+    }
+    await loader.sync([source()], [info()])
+    await late.calls.answer(1, 3, 100)
+    await loader.sync([], [info({ enabled: false, status: 'disabled' })])
+    await vi.waitFor(() => expect(last).toBeDefined())
+    await expect(last).rejects.toThrow('The plug-in demo is unloaded')
+    for (const [name, call] of Object.entries(late.calls)) {
+      await expect((call as () => Promise<unknown>)()).rejects.toThrow(`The plug-in demo is unloaded and can no longer use api.calls.${name}`)
+    }
+    expect(answer.mock.calls).toEqual([[1, 3, 100]])
+    expect(changeCalendarEvents).not.toHaveBeenCalled()
   })
 
   it('calls deactivate once when the plug-in is unloaded', async () => {
@@ -532,5 +599,68 @@ describe('a plug-in whose required plug-in failed', () => {
     await loader.sync([source({ id: 'base' }), source({ id: 'adapter', requires: ['base'] })], [info({ id: 'base' }), info({ id: 'adapter', requires: ['base'] })])
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/adapter[^]*base/))
     error.mockRestore()
+  })
+})
+
+describe('hiding the plug-in’s own buttons', () => {
+  const nav = { id: 'n', label: 'N', pageId: 'main' }
+  const navSource = source({ extends: ['nav'] })
+  const navInfo = info({ extends: ['nav'] })
+
+  it('hides its own part right after registering it in activate', async () => {
+    modules.demo = {
+      activate: (api) => {
+        api.register.nav(nav)
+        api.setVisible('nav', 'n', false)
+      }
+    }
+    await loader.sync([navSource], [navInfo])
+    expect(report).toHaveBeenLastCalledWith('demo', true, null)
+    expect(registry.get('nav')).toHaveLength(1)
+    expect(registry.visible('nav')).toEqual([])
+  })
+
+  it('refuses a part of another plug-in and leaves it alone', async () => {
+    let refused: unknown = null
+    modules.other = { activate: (api) => api.register.nav(nav) }
+    modules.demo = {
+      activate: (api) => {
+        try {
+          api.setVisible('nav', 'n', false)
+        } catch (e) {
+          refused = e
+        }
+      }
+    }
+    await loader.sync([source({ id: 'other', extends: ['nav'] }), navSource], [info({ id: 'other', extends: ['nav'] }), navInfo])
+    expect(refused).toBeInstanceOf(Error)
+    expect(registry.visible('nav').map((c) => c.pluginId)).toEqual(['other'])
+  })
+
+  it('forgets its hidden parts when unloaded, and an old API does nothing afterwards', async () => {
+    let api: PluginUiApi | undefined
+    modules.demo = {
+      activate: (given) => {
+        api = given
+        given.register.nav(nav)
+        given.setVisible('nav', 'n', false)
+      }
+    }
+    await loader.sync([navSource], [navInfo])
+    loader.unload('demo')
+    expect(() => api!.setVisible('nav', 'n', false)).not.toThrow()
+    expect(registry.get('nav')).toEqual([])
+
+    const old = api!
+    modules.demo = {
+      activate: (given) => {
+        api = given
+        given.register.nav(nav)
+      }
+    }
+    await loader.sync([navSource], [navInfo])
+    expect(registry.visible('nav')).toHaveLength(1)
+    old.setVisible('nav', 'n', false)
+    expect(registry.visible('nav')).toHaveLength(1)
   })
 })

@@ -3,10 +3,12 @@ import * as ReactDOM from 'react-dom'
 import * as ReactDOMClient from 'react-dom/client'
 import * as jsxRuntime from 'react/jsx-runtime'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
-import type { PluginModule, PluginRegistrations, PluginUiApi } from '../../../shared/pluginUi'
+import type { PluginCalls, PluginModule, PluginRegistrations, PluginUiApi } from '../../../shared/pluginUi'
 import { errorMessage } from '../util'
+import { pluginCallsOf } from './calls'
 import { refreshPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
+import { services } from './services'
 import { hasReportedFailure } from './report'
 
 export const LOAD_TIMEOUT_MS = 10_000
@@ -25,9 +27,9 @@ export interface LoaderEnv {
   remove(pluginId: string): void
 }
 
-const withTimeout = <T>(work: Promise<T>, what: string, ms = LOAD_TIMEOUT_MS): Promise<T> =>
+const withTimeout = <T>(work: Promise<T>, what: string): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms / 1000} seconds`)), ms)
+    const timer = setTimeout(() => reject(new Error(`${what} took longer than ${LOAD_TIMEOUT_MS / 1000} seconds`)), LOAD_TIMEOUT_MS)
     work.then(
       (value) => (clearTimeout(timer), resolve(value)),
       (error: unknown) => (clearTimeout(timer), reject(error instanceof Error ? error : new Error(errorMessage(error))))
@@ -124,6 +126,17 @@ function whileLive(entry: Entry, register: PluginRegistrations): PluginRegistrat
   return Object.fromEntries(guarded) as PluginRegistrations
 }
 
+function callsWhileLive(id: string, entry: Entry, calls: PluginCalls): PluginCalls {
+  const guarded = Object.entries(calls).map(([name, call]) => [
+    name,
+    async (...args: never[]) => {
+      if (entry.disposed) throw new Error(`The plug-in ${id} is unloaded and can no longer use api.calls.${name}`)
+      return (call as (...args: never[]) => Promise<unknown>)(...args)
+    }
+  ])
+  return Object.fromEntries(guarded) as PluginCalls
+}
+
 function deactivateInBackground(id: string, module: PluginModule | null): void {
   if (!module?.deactivate) return
   withTimeout(Promise.resolve().then(() => module.deactivate?.()), 'deactivate of the plug-in').catch((e) => console.error(`Plug-in ${id}: deactivate failed`, e))
@@ -141,6 +154,7 @@ function teardown(id: string, entry: Entry): void {
 function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['require'], declared: { menuItemIds: readonly string[]; cardTypeIds: readonly string[]; statsBlockIds: readonly string[]; graphViewIds: readonly string[] }): PluginUiApi {
   const { id } = source
   const fileBase = async (): Promise<string> => `${await window.api.mediaBase()}/plugin/${encodeURIComponent(id)}`
+  entry.dispose.push(() => services.removePlugin(id))
   return {
     id,
     version: source.version,
@@ -159,6 +173,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
       return off
     },
     app: window.api,
+    calls: callsWhileLive(id, entry, pluginCallsOf(window.api)),
     settings: {
       all: () => window.api.pluginSettings(id),
       set: (key, value) => window.api.pluginSetSetting(id, key, value)
@@ -166,6 +181,10 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
     fileUrl: async (name) => `${await fileBase()}/files/${encodeURIComponent(name)}`,
     uploadUrl: async () => `${await fileBase()}/upload`,
     register: whileLive(entry, registrationsFor(id, source.extends, registry, declared.menuItemIds, declared.cardTypeIds, declared.statsBlockIds, declared.graphViewIds)),
+    setVisible: (kind, buttonId, visible) => {
+      if (!entry.disposed) registry.setVisible(id, kind, buttonId, visible)
+    },
+    services: services.forPlugin(id, source.extends, () => !entry.disposed),
     require
   }
 }

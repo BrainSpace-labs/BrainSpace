@@ -22,8 +22,12 @@ From the user's request decide, and say in a few lines before writing code:
   (`themes`) and backgrounds for spaces (`spaceBackgrounds`): they are data in `plugin.json` (sections 1.12 and 1.16).
 - **`extends`**: only the points it really uses. A window module that registers an undeclared point fails to load; a
   declared script point without a handler fails the process check.
-- **`permissions`**: every one of `cards`, `network`, `files`, `programs` the plug-in uses. They are shown to the user
-  before install, so do not leave one out.
+- **`permissions`** (with `api: 2`): only what the plug-in uses of `cards.read`, `cards.write`, `cards.delete`,
+  `notes.read`, `notes.write` and `mcp`, which the app checks for the script's calls (section 4.5 names the one each
+  channel needs), `net:<host>` for each web host it reaches with `fetch.open`, and every one of `network`, `files`,
+  `programs` it uses. A script that declares none of these last three runs in a sandbox without files, network, programs,
+  `Buffer` or `process.env` (section 4.5), so leave them out unless the script needs them. They are shown to the user
+  before install.
 - If the request needs something listed in section 3 of `docs/plugins.md` (for example deleting or renaming notes,
   being told about sync or undo, changing a card's difficulty), say so and propose what is possible instead. Do not change the app's plug-in host unless the
   user asks for that.
@@ -34,7 +38,7 @@ Ask the user only if the purpose is unclear; otherwise choose sensible defaults 
 
 ```
 plugins/<id>/
-  plugin.json        # api: 1; main: "main.mjs"; ui: "ui.js"; styles: "ui.css" only if there is CSS
+  plugin.json        # api: 2; main: "main.mjs"; ui: "ui.js"; styles: "ui.css" only if there is CSS
   build.mjs          # buildPlugin({ id, dir, backend?, ui?, copy? }) + cliOptions(), export a build<Name>() like plugins/dialog/build.mjs
   build.test.mjs     # adapted from plugins/dialog/build.test.mjs
   README.md          # what it does, what it needs, what it reads/writes/runs/sends, build and install, parts
@@ -60,7 +64,8 @@ Window module rules (`src/ui.tsx`):
 - React comes from the app; import hooks from `react` as usual and do not bundle another React.
 - Follow `AGENTS.md`: CSS modules, shadcn components via `@/components/shadcn/...`, `lucide-react` icons, colors from
   the CSS variables only, no code comments.
-- Keep `api.app` use small and in one place: it is the app's internal, unversioned API.
+- Use `api.calls` for what the app offers, not `api.app`: that is the app's internal, unversioned and outdated API.
+  `api.calls` is missing in BrainSpace 0.5.0 and older, so set `minAppVersion` to `0.5.1` in `plugin.json`.
 - Import only the app modules you need; each one is bundled into `ui.js`.
 - If the module starts timers or adds its own listeners, export `deactivate()` too and stop them there.
 
@@ -82,7 +87,8 @@ pnpm lint
 pnpm test
 ```
 
-To try it in the app, build into the dev data folder while `pnpm dev` runs; the app reloads it by itself:
+To try it in the app, turn on **Developer mode** once (Settings › Plug-ins, below the list), then build into the dev
+data folder while `pnpm dev` runs; the app reloads it by itself:
 
 ```sh
 node plugins/<id>/build.mjs data/plugins/<id>

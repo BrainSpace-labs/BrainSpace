@@ -3,7 +3,7 @@ import { CalendarDays, CircleHelpIcon, House, NetworkIcon, SearchIcon, SettingsI
 import { SyncIndicator } from './SyncIndicator'
 import type { DeckInfo } from '../../../shared/api'
 import type { ImportedIntoFolder } from '../../../shared/spaceFile'
-import { isWithin, noteName, parentPath } from '../../../shared/notes'
+import { isWithin, parentPath } from '../../../shared/notes'
 import type { OpenPane } from '../splitView'
 import { totals } from '../decks'
 import {
@@ -14,6 +14,7 @@ import {
   hasExternalFiles,
   hasFavoriteDrag,
   isDragOutside,
+  carriedTogether,
   readCarried,
   setActiveCarried,
   type CarriedItem
@@ -31,6 +32,12 @@ import { useFolderRooms } from '../folderRooms'
 import { cappedCounts, dueIn } from '../../../shared/folderLimits'
 import { Logo } from './Icons'
 import { SpaceIcon } from './SpaceIcon'
+import { SharedMark } from './SharedSpaceEntry'
+import { moveTogether } from '../moveTogether'
+import { PrivateMark } from './PrivateMark'
+import type { Chosen } from '../treeSelection'
+import { isPrivatePath } from '../../../shared/sharedSpaces'
+import { crossingMessage, isPrivateFolder, leavingTogether, placeOf, placePath, placeTitle, useSharedSpaces } from '../sharedSpaces'
 import styles from '../css/Sidebar.module.css'
 
 /** The sidebar: search, unified tree of decks, folders and notes, and settings. */
@@ -132,7 +139,6 @@ export function Sidebar({
   /** Whether the page of all spaces is open. */
   spacesOpen?: boolean
   onSpaces?: () => void
-  /** Whether the calendar is open. */
   calendarOpen?: boolean
   onCalendar?: () => void
   /** A note or folder was renamed (`to`, its new path) or moved to the Trash (`to` null). */
@@ -161,6 +167,7 @@ export function Sidebar({
   const [copyTarget, setCopyTarget] = useState('Contents')
   const { copying, start: startCopy } = useCopyProgress()
   const run = useRun(notify)
+  const { spaces: sharedSpaces, mayLeave } = useSharedSpaces()
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -189,12 +196,23 @@ export function Sidebar({
       const deck = decks.find((d) => d.id === item.id)
       return !deck || deck.parentId !== null || (deck.folderPath ?? '') !== targetFolder
     }
-    if (parentPath(item.path) === targetFolder) return false
+    if (parentPath(item.path) === targetFolder || isPrivateFolder(sharedSpaces, item.path)) return false
     return !(item.kind === 'folder' && isWithin(targetFolder, item.path))
   }
 
-  const moveItemIntoFavorite = (item: CarriedItem, targetFolder: string): void => {
+  const nameOfItem = (item: Chosen): string => (item.kind === 'deck' ? (decks.find((d) => d.id === item.id)?.name ?? 'deck') : placeTitle(sharedSpaces, item.path))
+
+  const dropItemOnFavorite = async (item: CarriedItem, targetFolder: string): Promise<void> => {
     if (!canMoveIntoFavorite(item, targetFolder)) return
+    const items = carriedTogether(item).filter((one): one is Chosen => one.kind !== 'image' && canMoveIntoFavorite(one, targetFolder))
+    if (!items.length || !(await mayLeave(leavingTogether(sharedSpaces, decks, items, targetFolder, nameOfItem)))) return
+    if (items.length === 1) moveItemIntoFavorite(items[0], targetFolder)
+    else await moveTogether({ items, folder: targetFolder, title: placeTitle(sharedSpaces, targetFolder), decks, reload, onNoteMoved, notify, say: (moved) => crossingMessage(sharedSpaces, moved, items.map((one) => placeOf(decks, one)), targetFolder) })
+  }
+
+  const moveItemIntoFavorite = (item: CarriedItem, targetFolder: string): void => {
+    if (item.kind === 'image' || !canMoveIntoFavorite(item, targetFolder)) return
+    const crossing = crossingMessage(sharedSpaces, nameOfItem(item), [placeOf(decks, item)], targetFolder)
     if (item.kind === 'deck') {
       const deck = decks.find((d) => d.id === item.id)
       const prevParentId = deck?.parentId ?? null
@@ -203,7 +221,7 @@ export function Sidebar({
         await window.api.moveDeckToFolder(item.id, targetFolder)
         await reload()
         notesChanged()
-        notify(`Moved “${deck?.name ?? 'deck'}” into “${noteName(targetFolder.split('/').at(-1)!)}”`, 'ok', async () => {
+        notify(crossing ?? `Moved “${deck?.name ?? 'deck'}” into “${placeTitle(sharedSpaces, targetFolder)}”`, 'ok', async () => {
           if (prevParentId !== null) await window.api.moveDeck(item.id, prevParentId)
           else await window.api.moveDeckToFolder(item.id, prevFolder)
           await reload()
@@ -211,7 +229,6 @@ export function Sidebar({
         })
       })
     }
-    if (item.kind === 'image') return
     const prevFolder = parentPath(item.path)
     const itemName = item.path.split('/').at(-1)?.replace(/\.md$/i, '') ?? item.path
     void run(async () => {
@@ -221,7 +238,7 @@ export function Sidebar({
       notesChanged()
       if (to !== item.path) onNoteMoved(item.path, to)
       await rereadOpenNote()
-      notify(`Moved “${itemName}” into “${noteName(targetFolder.split('/').at(-1)!)}”`, 'ok', async () => {
+      notify(crossing ?? `Moved “${itemName}” into “${placeTitle(sharedSpaces, targetFolder)}”`, 'ok', async () => {
         await saveOpenNote()
         const back = await window.api.moveNote(to, prevFolder)
         await reload()
@@ -254,7 +271,7 @@ export function Sidebar({
       e.stopPropagation()
       setFavDrop(null)
       setActiveCarried(null)
-      moveItemIntoFavorite(carried, targetPath)
+      void dropItemOnFavorite(carried, targetPath)
       return
     }
     if (hasExternalFiles(e.dataTransfer)) {
@@ -263,7 +280,7 @@ export function Sidebar({
       e.stopPropagation()
       setFavDrop(null)
       if (!dropped.length) return
-      setCopyTarget(`“${noteName(targetPath.split('/').at(-1)!)}”`)
+      setCopyTarget(`“${placeTitle(sharedSpaces, targetPath)}”`)
       void copyDroppedFiles(dropped, targetPath, {
         copy: { start: startCopy },
         notify,
@@ -388,7 +405,7 @@ export function Sidebar({
                   e.preventDefault()
                   e.stopPropagation()
                   onFavoriteSpace(carried.path, true)
-                  notify(`Starred “${noteName(carried.path.split('/').at(-1)!)}”`)
+                  notify(`Starred “${placeTitle(sharedSpaces, carried.path)}”`)
                 }
               }}
             >
@@ -411,12 +428,12 @@ export function Sidebar({
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  title={path}
+                  title={placePath(sharedSpaces, path)}
                   draggable
                   onDragStart={(e) => {
                     e.dataTransfer.effectAllowed = 'move'
                     e.dataTransfer.setData(FAVORITE_TYPE, path)
-                    e.dataTransfer.setData('text/plain', noteName(path.split('/').at(-1) ?? path))
+                    e.dataTransfer.setData('text/plain', placeTitle(sharedSpaces, path))
                     setDraggedFav(path)
                   }}
                   onDragOver={(e) => {
@@ -452,7 +469,9 @@ export function Sidebar({
                   <span className="tree-icon">
                     <SpaceIcon path={path} size={16} />
                   </span>
-                  <span className="tree-name">{noteName(path.split('/').at(-1) ?? path)}</span>
+                  <span className="tree-name">{placeTitle(sharedSpaces, path)}</span>
+                  {isPrivatePath(sharedSpaces, path) && <PrivateMark />}
+                  <SharedMark path={path} />
                   {due > 0 && <span className={styles.count}>{due}</span>}
                 </button>
               )

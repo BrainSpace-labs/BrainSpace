@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ExtensionPoint } from '../../../shared/plugins'
 import type {
+  PluginButtonKind,
   PluginCardMenuItem,
   PluginCardType,
   PluginCardRenderer,
@@ -16,6 +17,7 @@ import type {
   PluginPanel,
   PluginRegistrations,
   PluginSettingsSection,
+  PluginSpaceSetup,
   PluginStatsBlock
 } from '../../../shared/pluginUi'
 
@@ -39,6 +41,7 @@ export interface ContributionTypes {
   cardType: Bound<PluginCardType>
   graphView: Bound<PluginGraphView>
   statsBlock: Bound<PluginStatsBlock>
+  spaceSetup: Bound<PluginSpaceSetup>
 }
 
 export type ContributionKind = keyof ContributionTypes
@@ -59,7 +62,8 @@ export const POINT_OF: Record<ContributionKind, ExtensionPoint> = {
   menuItem: 'menu.item',
   cardType: 'card.type',
   graphView: 'graph.view',
-  statsBlock: 'stats.block'
+  statsBlock: 'stats.block',
+  spaceSetup: 'space.setup'
 }
 
 export interface Contribution<K extends ContributionKind> {
@@ -69,11 +73,15 @@ export interface Contribution<K extends ContributionKind> {
 
 const EMPTY: readonly never[] = []
 
+const BUTTON_KINDS: readonly PluginButtonKind[] = ['nav', 'panel', 'deckAction', 'deckMenu', 'cardMenu', 'editorTool', 'noteTool']
+
 /** What the window's plug-in parts have registered, by kind; each change makes new arrays, for `useSyncExternalStore`. */
 export class Registry {
   private contributions = new Map<ContributionKind, readonly Contribution<ContributionKind>[]>()
   private listeners = new Set<() => void>()
   private loadedAt = new Map<string, number>()
+  private hidden = new Map<string, Set<string>>()
+  private visibleLists = new Map<ContributionKind, readonly Contribution<ContributionKind>[]>()
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -81,11 +89,40 @@ export class Registry {
   }
 
   private emit(): void {
+    this.visibleLists.clear()
     for (const listener of [...this.listeners]) listener()
   }
 
   get<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
     return (this.contributions.get(kind) ?? EMPTY) as readonly Contribution<K>[]
+  }
+
+  visible<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
+    let list = this.visibleLists.get(kind)
+    if (!list) {
+      list = this.get(kind).filter((c) => !this.hiddenIn(c.pluginId).has(JSON.stringify([kind, idOf(c.item)])))
+      this.visibleLists.set(kind, list)
+    }
+    return list as readonly Contribution<K>[]
+  }
+
+  private hiddenIn(pluginId: string): Set<string> {
+    return this.hidden.get(pluginId) ?? new Set()
+  }
+
+  setVisible(pluginId: string, kind: PluginButtonKind, id: string, visible: boolean): void {
+    if (!BUTTON_KINDS.includes(kind)) throw new Error(`“${kind}” is not a kind of button a plug-in can show or hide`)
+    if (!this.get(kind).some((c) => c.pluginId === pluginId && idOf(c.item) === id)) {
+      throw new Error(`The plug-in has no ${kind} “${id}” to show or hide`)
+    }
+    const key = JSON.stringify([kind, id])
+    if (this.hiddenIn(pluginId).has(key) === !visible) return
+    const hiddenKeys = this.hidden.get(pluginId) ?? new Set<string>()
+    if (visible) hiddenKeys.delete(key)
+    else hiddenKeys.add(key)
+    if (hiddenKeys.size > 0) this.hidden.set(pluginId, hiddenKeys)
+    else this.hidden.delete(pluginId)
+    this.emit()
   }
 
   add<K extends ContributionKind>(pluginId: string, kind: K, item: ContributionTypes[K]): void {
@@ -106,11 +143,13 @@ export class Registry {
       this.contributions.set(kind, kept)
     }
     this.loadedAt.delete(pluginId)
+    if (this.hidden.delete(pluginId)) changed = true
     if (changed) this.emit()
   }
 
   markLoaded(pluginId: string, at = Date.now()): void {
     this.loadedAt.set(pluginId, at)
+    this.emit()
   }
 
   /** When the plug-in's module finished loading (epoch ms), or undefined. */
@@ -121,6 +160,7 @@ export class Registry {
   clear(): void {
     this.contributions.clear()
     this.loadedAt.clear()
+    this.hidden.clear()
     this.emit()
   }
 }
@@ -129,6 +169,10 @@ export const registry = new Registry()
 
 export function useContributions<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
   return useSyncExternalStore(registry.subscribe, () => registry.get(kind))
+}
+
+export function useVisibleContributions<K extends ContributionKind>(kind: K): readonly Contribution<K>[] {
+  return useSyncExternalStore(registry.subscribe, () => registry.visible(kind))
 }
 
 const idOf = (item: object): string | undefined => ('id' in item && typeof item.id === 'string' ? item.id : undefined)
@@ -142,11 +186,19 @@ const need = (item: unknown, what: string, texts: string[], functions: string[])
   return complete ? null : `${what} needs ${[...texts, ...functions].join(', ')}`
 }
 
+const optionalTexts = (item: unknown, what: string, keys: string[]): string | null => {
+  const fields = item as Record<string, unknown>
+  const wrong = keys.find((key) => fields[key] !== undefined && !isText(fields[key]))
+  return wrong ? `${what}’s ${wrong} must be a text` : null
+}
+
 const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
   page: (p) => need(p, 'a page', ['id', 'title'], ['render']),
   nav: (n) => need(n, 'a sidebar entry', ['id', 'label', 'pageId'], []),
   panel: (p) => need(p, 'a panel', ['id', 'title'], ['render']),
-  dashboardBlock: (b) => need(b, 'a dashboard block', ['id', 'title'], ['render']),
+  dashboardBlock: (b) =>
+    need(b, 'a dashboard block', ['id', 'title'], ['render']) ??
+    optionalTexts(b, 'a dashboard block', ['description', 'preview']),
   deckAction: (a) => need(a, 'a deck action', ['id', 'label'], ['onClick']),
   deckMenu: (m) => need(m, 'a deck menu item', ['id', 'label'], ['onClick']),
   cardMenu: (m) => need(m, 'a card menu item', ['id', 'label'], ['onClick']),
@@ -159,7 +211,8 @@ const SHAPES: Record<ContributionKind, (item: unknown) => string | null> = {
     need(t, 'a card type', ['id', 'label'], ['render']) ??
     (['function', 'undefined'].includes(typeof (t as PluginCardType).edit) ? null : 'a card type’s edit must be a function'),
   graphView: (v) => need(v, 'a graph view', ['id', 'label'], ['render']),
-  statsBlock: (b) => need(b, 'a statistics block', ['id', 'title'], ['render'])
+  statsBlock: (b) => need(b, 'a statistics block', ['id', 'title'], ['render']),
+  spaceSetup: (s) => need(s, 'a space setup', ['id', 'title'], ['render', 'onCreated'])
 }
 
 /**
@@ -217,6 +270,7 @@ export function registrationsFor(
     menuItem: make('menuItem'),
     cardType: make('cardType'),
     graphView: make('graphView'),
-    statsBlock: make('statsBlock')
+    statsBlock: make('statsBlock'),
+    spaceSetup: make('spaceSetup')
   }
 }

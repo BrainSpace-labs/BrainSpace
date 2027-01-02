@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 import type { BrainSpaceApi } from './api'
-import type { CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, CardRecord, DeckInfo, Heatmap, Stats } from './api'
+import type { AnswerResult, CardGraphEdge, CardGraphGroup, CardGraphNode, CardGraphTopic, CardRecord, DeckInfo, DeckLook, Heatmap, StudySession, Stats } from './api'
+import type { CalendarChange, CalendarEvent } from './calendar'
+import type { NoteEntry } from './notes'
+import type { Rating } from './scheduler'
 
 // What a plug-in's window module (manifest `ui`) gets and can register. The module is built as one script (an IIFE that sets
 // the global `BrainSpacePlugin`, with React taken from the app: `react`, `react/jsx-runtime` and `react-dom` are globals
@@ -37,6 +40,9 @@ export interface PluginHost {
   openDeck(id: number | null): void
   /** Opens the app's own study page for a deck. */
   study(id: number): void
+  openNote(path: string): void
+  openPdf(path: string, pageNumber?: number): void
+  openFolder(path: string): void
   /** Opens one of the plug-in's pages (registered with `register.page`). */
   openPage(pageId: string, params?: Record<string, unknown>): void
   /** Leaves a plug-in's page: back to the deck. */
@@ -97,6 +103,8 @@ export interface PluginPanel {
 export interface PluginDashboardBlock {
   id: string
   title: string
+  description?: string
+  preview?: string
   render(props: { host: PluginHost; deck: DeckInfo | null; deckIds: readonly number[] | null; groupDeckIds: readonly number[] | null; version: number }): ReactNode
 }
 
@@ -236,10 +244,46 @@ export interface PluginGraphView {
   }): ReactNode
 }
 
+export interface PluginSpaceSetup {
+  id: string
+  title: string
+  render(props: { host: PluginHost; name: string; value: unknown; onChange: (value: unknown) => void }): ReactNode
+  onCreated(created: { path: string; value: unknown }, host: PluginHost): void | Promise<void>
+}
+
 export interface PluginSettingsSection {
   id: string
   title: string
   render(props: { host: PluginHost }): ReactNode
+}
+
+export interface PluginServiceInfo {
+  pluginId: string
+  kind: string
+  id: string
+  title: string
+  info: unknown
+}
+
+export interface PluginServiceCall {
+  caller: string
+  signal: AbortSignal
+  emit(part: unknown): void
+  ask(question: unknown): Promise<unknown>
+}
+
+export interface PluginService {
+  kind: string
+  id: string
+  title: string
+  info?: unknown
+  run(input: unknown, call: PluginServiceCall): Promise<unknown>
+}
+
+export interface PluginServiceCallOptions {
+  signal?: AbortSignal
+  onPart?(part: unknown): void
+  onAsk?(question: unknown): unknown
 }
 
 export interface PluginRegistrations {
@@ -262,6 +306,37 @@ export interface PluginRegistrations {
   graphView(view: PluginGraphView): void
   /** A block declared in the manifest's `statsBlocks`; an id that is not declared fails the load. */
   statsBlock(block: PluginStatsBlock): void
+  spaceSetup(setup: PluginSpaceSetup): void
+}
+
+export type PluginButtonKind = 'nav' | 'panel' | 'deckAction' | 'deckMenu' | 'cardMenu' | 'editorTool' | 'noteTool'
+
+export interface PluginSpaceModule {
+  kind: string
+  pluginId?: string
+  blockId?: string
+}
+
+export interface PluginSpace {
+  groups: { modules: PluginSpaceModule[] }[]
+}
+
+export interface PluginCalls {
+  mediaBase(): Promise<string>
+  study(deckId: number): Promise<StudySession>
+  answer(cardId: number, rating: Rating, takenMs: number): Promise<AnswerResult>
+  heatmap(deckIds: readonly number[] | null): Promise<Heatmap>
+  setDeckLook(deckId: number, look: DeckLook): Promise<void>
+  moveDeckToFolder(deckId: number, folder: string | null): Promise<void>
+  saveImage(name: string, data: Uint8Array): Promise<string>
+  openExternal(url: string): Promise<void>
+  noteTree(): Promise<NoteEntry[]>
+  saveNoteFile(folder: string, name: string, file: Blob): Promise<string>
+  saveNoteImage(path: string, mediaType: string, base64: string): Promise<string>
+  openNoteFile(path: string): Promise<void>
+  spaces(): Promise<Record<string, PluginSpace>>
+  calendarEntries(): Promise<CalendarEvent[]>
+  changeCalendarEntries(change: CalendarChange): Promise<void>
 }
 
 export interface PluginUiApi {
@@ -273,6 +348,7 @@ export interface PluginUiApi {
   on(event: string, handler: (payload: unknown) => void): () => void
   /** The app's own API (`window.api`). */
   app: BrainSpaceApi
+  calls: PluginCalls
   /** The plug-in's settings, without those whose name starts with "_" (kept by the script only). */
   settings: {
     all(): Promise<Record<string, unknown>>
@@ -282,6 +358,13 @@ export interface PluginUiApi {
   fileUrl(name: string): Promise<string>
   uploadUrl(): Promise<string>
   register: PluginRegistrations
+  setVisible(kind: PluginButtonKind, id: string, visible: boolean): void
+  services: {
+    provide(service: PluginService): () => void
+    list(kind: string): PluginServiceInfo[]
+    call(target: { pluginId: string; kind: string; id: string }, input: unknown, options?: PluginServiceCallOptions): Promise<unknown>
+    onChanged(listener: () => void): () => void
+  }
   /**
    * What `activate` of a plug-in listed in the manifest's `requires` returned, once that has finished. Rejects for a
    * plug-in that is not listed, that has no window module, or that is not ready in 10 seconds.

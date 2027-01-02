@@ -27,7 +27,7 @@ pnpm plugins:build                              # build/plugins/dialog/ and buil
 node plugins/dialog/build.mjs data/plugins/dialog   # straight into the data folder of pnpm dev
 ```
 
-While the app runs, building into its data folder is enough: the app notices that the plug-in's files changed (once they stop changing) and reloads the plug-in, so it need not be uninstalled and installed again. **Reload** in the plug-in manager does the same by hand.
+While the app runs with **Developer mode** on (in the plug-in manager), building into its data folder is enough: the app notices that the plug-in's files changed (once they stop changing) and reloads the plug-in, so it need not be uninstalled and installed again. **Reload** in the plug-in manager does the same by hand.
 
 Install `dialog.bsplugin` in the plug-in manager (sidebar › Plug-ins); the manager shows what the plug-in says it does and asks for confirmation first. The build uses `plugins/lib/build.mjs`.
 
@@ -41,8 +41,8 @@ Install `dialog.bsplugin` in the plug-in manager (sidebar › Plug-ins); the man
 - It uses the host's `settings.all` / `settings.set` (`config`, `decks` = language per deck id, `_openaiKey`), `paths` (media
   folder, card images are read from there by plain file name) and `invoke` of `cards:get` and `decks:list`.
 - `src/ui.tsx` → `ui.js`, `ui.css`: registers the page `dialog` (`host.openPage('dialog', { deckId })`), the deck action and deck
-  menu item "Talk", and the settings section. It studies with `api.app.study` / `api.app.answer`, and takes components of the
-  app at build time (`@/components/…`). `src/speech.ts` picks the voice engine and plays the MP3.
+  menu item "Talk", and the settings section. It studies with `api.calls.study` / `api.calls.answer`, and takes
+  components of the app at build time (`@/components/…`). `src/speech.ts` picks the voice engine and plays the MP3.
 - Tests: `src/*.test.ts` (text, language resolution, prompts with a mocked `fetch`, image selection, grading), `build.test.mjs`
   (builds the plug-in, checks the manifest, the window module, and runs the script through `serve`).
 

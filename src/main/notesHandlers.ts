@@ -1,4 +1,4 @@
-import { cpSync, existsSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Utils } from 'electrobun/main'
@@ -15,6 +15,8 @@ import { appVersion, chooseFile, chooseSavePath, safeFileName, type Handlers } f
 import { importIntoFolder } from './importInto'
 import type { MediaStore } from './media'
 import { packFolder } from './spaceFile'
+import { copyOut } from './copyOut'
+import { readSharedSpaces, SHARED_SPACES_SETTING } from '../shared/sharedSpaces'
 import { IMPORT_EXTENSIONS, SPACE_EXTENSION, type ImportedIntoFolder } from '../shared/spaceFile'
 import type { ImportResult } from '../shared/api'
 import type { Service } from './service'
@@ -38,10 +40,15 @@ export function notesHandlers(
   service: Service,
   defaultFolder: string,
   /** What exporting and importing a folder or a space need besides the notes. */
-  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult>; changed: () => void }
+  data: { media: MediaStore; importAnki: (file: string) => Promise<ImportResult>; changed: () => void; annotated: () => void }
 ): Handlers {
   const notes = (): Notes => currentNotes(service, defaultFolder)
   const pdfs = (): PdfAnnotations => new PdfAnnotations(notes())
+  const annotate = <T>(edit: (annotations: PdfAnnotations) => T): T => {
+    const result = edit(pdfs())
+    data.annotated()
+    return result
+  }
   /** What was moved to the Trash and where it is there, by the token `notes:delete` gave, for undo. */
   const trashed = new Map<number, { path: string; at: string; annotations: PdfAnnotationBackup }>()
   let lastToken = 0
@@ -87,6 +94,7 @@ export function notesHandlers(
     'notes:createFolder': (parent: string, name: string) => notes().createFolder(parent, name),
     'decks:moveToFolder': (id: number, folder: string | null) => service.moveDeckToFolder(id, folder, notes().tree()),
     'notes:rename': (path: string, name: string) => {
+      service.checkRename(path)
       const store = notes()
       const ann = new PdfAnnotations(store)
       const before = ann.listPdfs('')
@@ -97,6 +105,7 @@ export function notesHandlers(
       return to
     },
     'notes:move': (path: string, folder: string) => {
+      service.checkFolderMove(path, folder)
       const store = notes()
       const ann = new PdfAnnotations(store)
       const before = ann.listPdfs('')
@@ -152,10 +161,9 @@ export function notesHandlers(
     },
     // out of the app, where the user chooses: a copy, so what is in the space stays
     'notes:saveCopy': async (path: string): Promise<string | null> => {
-      const source = notes().absolute(path)
-      const target = await chooseSavePath(basename(source))
+      const target = await chooseSavePath(basename(notes().absolute(path)))
       if (!target) return null
-      cpSync(source, target, { recursive: true, errorOnExist: true, force: false })
+      copyOut(notes(), readSharedSpaces(service.settings()[SHARED_SPACES_SETTING]), path, target)
       Utils.showItemInFolder(target)
       return target
     },
@@ -178,10 +186,10 @@ export function notesHandlers(
       return files.length ? notes().addFiles(folder, files) : []
     },
     'pdfs:annotations': (path: string) => pdfs().list(path),
-    'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => pdfs().add(path, input),
-    'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => pdfs().update(path, id, patch),
-    'pdfs:deleteAnnotation': (path: string, id: string) => pdfs().delete(path, id),
-    'pdfs:restoreAnnotation': (path: string, annotation: PdfAnnotation) => pdfs().restoreAnnotation(path, annotation),
+    'pdfs:addAnnotation': (path: string, input: PdfAnnotationInput) => annotate((pdf) => pdf.add(path, input)),
+    'pdfs:updateAnnotation': (path: string, id: string, patch: PdfAnnotationPatch) => annotate((pdf) => pdf.update(path, id, patch)),
+    'pdfs:deleteAnnotation': (path: string, id: string) => annotate((pdf) => pdf.delete(path, id)),
+    'pdfs:restoreAnnotation': (path: string, annotation: PdfAnnotation) => annotate((pdf) => pdf.restoreAnnotation(path, annotation)),
     'pdfs:search': (query: string, folder?: string) => pdfs().search(query, undefined, folder)
   }
 }
