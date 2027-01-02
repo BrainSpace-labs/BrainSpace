@@ -72,6 +72,22 @@ it('shows a change made to the note elsewhere, unless there is unsaved typing', 
   expect(view().state.doc.toString()).toBe('typed changed by a plug-in')
 })
 
+it('stops a move of the note while its typing cannot be saved, and lets it go once it is saved', async () => {
+  await show(() => {})
+  await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())
+  const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!
+  const writeNote = vi.fn((_path: string, text: string) => Promise.resolve(text))
+  window.api.writeNote = writeNote
+  writeNote.mockRejectedValueOnce(new Error('disk full'))
+  act(() => view.dispatch({ changes: { from: 0, insert: 'typed ' } }))
+  await act(() => expect(saveOpenNote()).rejects.toThrow('“Book Notes” could not be saved, so nothing was changed.'))
+  expect(view.state.doc.toString()).toBe('typed my note')
+  expect(host.textContent).toContain('Not saved')
+  await act(() => expect(saveOpenNote()).resolves.toBeUndefined())
+  expect(writeNote).toHaveBeenLastCalledWith('Book Notes.md', 'typed my note', 'my note')
+  expect(host.textContent).not.toContain('Not saved')
+})
+
 it('shows the note name before its folder in the selector', async () => {
   const note = { kind: 'note' as const, path: 'Semester 3/Algorithmen/Bellman-Ford.md', name: 'Bellman-Ford' }
   const folder = { kind: 'folder' as const, path: 'Semester 3/Algorithmen', name: 'Algorithmen', children: [note] }
