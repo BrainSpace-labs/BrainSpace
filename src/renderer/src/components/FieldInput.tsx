@@ -275,7 +275,12 @@ function MathPlugin({ onOpen }: { onOpen: (key: NodeKey, tex: string, display: b
       ),
     [editor]
   )
+  useEffect(() => flushWithoutTakingFocus(editor), [editor])
   return null
+}
+
+function flushWithoutTakingFocus(editor: LexicalEditor): void {
+  editor.update(() => {}, { tag: SKIP_DOM_SELECTION_TAG, discrete: true })
 }
 
 /** Clicking a code block opens the code dialog. */
