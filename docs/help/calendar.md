@@ -30,7 +30,8 @@ move across periods, and **Today** (`T`) to jump back.
 
 Click any event to open its details card: tick off deadlines or study blocks right there, click the pencil to edit it,
 or click the trash icon to delete it. On a weekly event, choose **Only this day** (a lecture that is cancelled once) or
-**Every week**. Undo ([[⌘Z]]) takes back any change or move, and a deleted event comes back from its message too.
+**Every week**; **Delete** in the editor asks the same.
+Undo ([[⌘Z]]) takes back any change or move, and a deleted event comes back from its message too.
 
 Dragging a weekly event moves the whole series by the same number of days, including skipped weeks.
 To find unfinished work past its due time, open **overdue** at the top and choose a deadline to see its day.

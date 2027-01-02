@@ -99,7 +99,7 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
   const period = view === 'agenda' ? 'month' : view
   const actions = {
     today, events, spaceOf, onSave: save, onRemove: remove, onCreate: createAt,
-    onEdit: (event: CalendarEvent) => setDraft({ event, date: event.date })
+    onEdit: (event: CalendarEvent, date: LocalDate) => setDraft({ event, date })
   }
 
   return (
@@ -198,7 +198,7 @@ export function CalendarPage({ spaces, notify, onSettings }: { spaces: Record<st
             save(event)
             if (draft.studyTitle) setAnchor(event.date)
           }}
-          onRemove={(event) => remove(event)}
+          onRemove={remove}
           onClose={() => setDraft(null)}
         />
       )}

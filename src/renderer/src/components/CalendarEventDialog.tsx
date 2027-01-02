@@ -4,6 +4,7 @@ import { addDays, DEADLINE_TIME, EVENT_KINDS, fromLocalDate, repeats, toLocalDat
 import { newId } from '../../../shared/spaces'
 import { KINDS, minutesText } from '../calendarText'
 import styles from '../css/CalendarEventDialog.module.css'
+import { CalendarSeriesQuestion } from './CalendarSeriesQuestion'
 import { Button } from './shadcn/button'
 import { Calendar } from './shadcn/calendar'
 import { Checkbox } from './shadcn/checkbox'
@@ -175,7 +176,7 @@ export function CalendarEventDialog({
 }: {
   /** The event to change; null to add one. */
   event: CalendarEvent | null
-  /** The day a new event starts on. */
+  /** The day a new event starts on, or the day of the event that was chosen. */
   date: LocalDate
   /** Optional start time when created from a time slot. */
   initialTime?: LocalTime | null
@@ -188,11 +189,12 @@ export function CalendarEventDialog({
   /** The spaces to choose from; none to keep the event's space as it is. */
   spaces: SpaceOption[]
   onSave: (event: CalendarEvent) => void
-  onRemove?: (event: CalendarEvent) => void
+  onRemove?: (event: CalendarEvent, onlyDay?: LocalDate) => void
   onClose: () => void
 }) {
   const [form, setForm] = useState(() => formOf(event, date, space, initialTime, initialMinutes, studyTitle, initialKind))
   const [problem, setProblem] = useState<string | null>(null)
+  const [asksSeries, setAsksSeries] = useState(false)
   const set = (patch: Partial<Form>): void =>
     setForm((now) => {
       const next = { ...now, ...patch }
@@ -218,6 +220,10 @@ export function CalendarEventDialog({
     const made = eventOf(form, event)
     if (typeof made === 'string') return setProblem(made)
     onSave(made)
+    onClose()
+  }
+  const removeAndClose = (onlyDay?: LocalDate): void => {
+    if (event) onRemove?.(event, onlyDay)
     onClose()
   }
   const { kind } = form
@@ -323,18 +329,12 @@ export function CalendarEventDialog({
             )}
           </div>
           <DialogFooter className={event && onRemove ? styles.footerSplit : undefined}>
-            {event && onRemove && (
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => {
-                  onRemove(event)
-                  onClose()
-                }}
-              >
+            {event && onRemove && !asksSeries && (
+              <Button type="button" variant="destructive" onClick={() => (repeats(event) ? setAsksSeries(true) : removeAndClose())}>
                 <Trash2 size={14} /> Delete
               </Button>
             )}
+            {asksSeries && <CalendarSeriesQuestion date={date} dayName={formatButtonDate(date)} onAnswer={removeAndClose} />}
             <div className={styles.footerActions}>
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel

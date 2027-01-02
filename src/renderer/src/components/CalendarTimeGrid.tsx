@@ -81,7 +81,7 @@ export function CalendarTimeGrid({
   events: CalendarEvent[]
   spaceOf: (event: CalendarEvent) => SpaceTag | null
   onSave: (event: CalendarEvent) => void
-  onEdit: (event: CalendarEvent) => void
+  onEdit: (event: CalendarEvent, date: LocalDate) => void
   onRemove: (event: CalendarEvent, onlyDay?: LocalDate) => void
   onCreate: (date: LocalDate, time?: LocalTime, minutes?: number) => void
   onOpenDay?: (date: LocalDate) => void
