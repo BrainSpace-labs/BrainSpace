@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createRef, type ReactNode } from 'react'
+import { act, createRef, Fragment, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { $getRoot, $getSelection, type LexicalEditor, type TextNode } from 'lexical'
 import { describe, expect, it, vi } from 'vitest'
@@ -188,17 +188,17 @@ describe('FieldInput toolbar menus', () => {
 })
 
 describe('FieldInput focus', () => {
-  const setup = async (autoFocus: boolean) => {
+  const setup = async (autoFocus: boolean, Mode: typeof StrictMode = Fragment) => {
     const el = document.createElement('div')
     document.body.append(el)
     const root = createRoot(el)
     const render = (back: string): Promise<void> =>
       act(async () => {
         root.render(
-          <>
+          <Mode>
             <FieldInput label="Front" value="a question" onChange={() => {}} notify={() => {}} autoFocus={autoFocus} />
             <FieldInput label="Back" value={back} onChange={() => {}} notify={() => {}} />
-          </>
+          </Mode>
         )
         await Promise.resolve()
       })
@@ -220,6 +220,12 @@ describe('FieldInput focus', () => {
     const { render, close, focused, selected } = await setup(true)
     expect([focused(), selected()]).toEqual([0, 0])
     await render('another answer')
+    expect([focused(), selected()]).toEqual([0, 0])
+    close()
+  })
+
+  it('starts in the field with autoFocus when strict mode runs the effects twice', async () => {
+    const { close, focused, selected } = await setup(true, StrictMode)
     expect([focused(), selected()]).toEqual([0, 0])
     close()
   })
