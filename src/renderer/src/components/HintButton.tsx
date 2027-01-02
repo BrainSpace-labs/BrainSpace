@@ -1,5 +1,6 @@
 import { cloneElement, type ComponentProps, type FocusEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react'
 import { useMountOnDemand } from '../hooks'
+import { isMobile } from '../platform'
 import { Button } from './shadcn/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './shadcn/tooltip'
 
@@ -11,6 +12,7 @@ type TriggerProps = {
 /** Shows `hint` in a tooltip while `children` (one element) is hovered or has keyboard focus. */
 export function Hint({ hint, children }: { hint: ReactNode; children: ReactElement<TriggerProps> }) {
   const { mounted, mount, trigger } = useMountOnDemand<HTMLButtonElement>()
+  if (isMobile) return children
   if (!mounted) {
     const { onPointerEnter, onFocus } = children.props
     return cloneElement(children, {

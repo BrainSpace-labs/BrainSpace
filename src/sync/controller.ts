@@ -187,6 +187,7 @@ export interface SignInListener {
 }
 
 export interface SyncLibrary extends LibraryHost {
+  readonly foldersOnly?: boolean
   watchFolder?(path: string, changed: () => void): () => void
   cloudApp(): string | null
 }
@@ -236,7 +237,7 @@ export interface SyncCoreDeps {
    */
   openLogin?: (url: string, onClosed: () => void) => () => void
   /** Opens an address in the system's browser, to sign in there instead. */
-  openExternal?: (url: string) => void
+  openExternal?: (url: string) => void | Promise<void>
   showApp?: () => void
   /** This device's name, sent to a sync server with the sign-in and its renewals, to name it in the account's sign-ins. */
   deviceName?: () => string
@@ -714,7 +715,7 @@ export class SyncCore {
           reject(new Error('Signing in was cancelled.'))
         }
         if (how === 'window' && this.deps.openLogin) close = this.deps.openLogin(flow.page, () => attempt.cancel())
-        else if (this.deps.openExternal) this.deps.openExternal(flow.page)
+        else if (this.deps.openExternal) Promise.resolve(this.deps.openExternal(flow.page)).catch(reject)
         else reject(new Error('This device cannot show the sign-in page.'))
       })
       // given up, or replaced by a newer sign-in, while the code is exchanged: its result is not used
@@ -1398,14 +1399,14 @@ export class SyncCore {
   /** Opens the server's link that ties an identity at `provider` to this account, in the browser like the sign-in. */
   async serverLinkIdentity(provider: string): Promise<string> {
     const url = await linkIdentity((await this.serverSide()).client, provider)
-    this.openLink(url)
+    await this.openLink(url)
     return url
   }
 
   /** Opens the server's link that unlinks the identity; its 409 (the last way to sign in) is said. */
   async serverUnlinkIdentity(id: string): Promise<string> {
     const url = await unlinkIdentity((await this.serverSide()).client, id)
-    this.openLink(url)
+    await this.openLink(url)
     return url
   }
 
@@ -1418,7 +1419,7 @@ export class SyncCore {
   /** Opens the server's link that sets a first password for the account. */
   async serverPasswordLink(): Promise<string> {
     const url = await passwordLink((await this.serverSide()).client)
-    this.openLink(url)
+    await this.openLink(url)
     return url
   }
 
@@ -1428,8 +1429,8 @@ export class SyncCore {
   }
 
   /** Opens a link of the server's account pages in the system's browser, or in a window of the app. */
-  private openLink(url: string): void {
-    if (this.deps.openExternal) this.deps.openExternal(url)
+  private async openLink(url: string): Promise<void> {
+    if (this.deps.openExternal) await this.deps.openExternal(url)
     else this.deps.openLogin?.(url, () => {})
   }
 
@@ -1805,7 +1806,7 @@ export class SyncCore {
       signedInTo: (url) => this.signedInTo(url),
       signedOut: () => this.live.server.signedOut,
       locked: () => this.locked('server') !== null,
-      filesOn: () => this.deps.platform.library?.withFiles() ?? false,
+      filesOn: () => this.deps.platform.library?.foldersOnly === true || (this.deps.platform.library?.withFiles() ?? false),
       open: () => this.spaceServer(),
       syncServer: async () => {
         await this.now(['server'])

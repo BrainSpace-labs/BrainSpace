@@ -1,4 +1,4 @@
-import { CloudCog, FileDown, Info } from 'lucide-react'
+import { CloudCog, FileDown, Info, Users } from 'lucide-react'
 import { useEffect, useState, type RefObject } from 'react'
 import type { VersionInfo } from '../../../src/shared/api'
 import type { SyncStatus } from '../../../src/shared/sync'
@@ -22,12 +22,14 @@ export function Settings({
   onImport,
   opening,
   notify,
-  closeTop
+  closeTop,
+  onJoin
 }: {
   onImport: () => void
   opening: boolean
   notify: Notify
   closeTop: RefObject<(() => void) | null>
+  onJoin: () => void
 }) {
   const [syncOpen, setSyncOpen] = useState(false)
   const [status, setStatus] = useState<SyncStatus | null>(null)
@@ -50,8 +52,9 @@ export function Settings({
   return (
     <Page title="Settings">
       <Group heading="Your cards" note="Sync keeps the decks on this phone and on your computer the same.">
-        <Row icon={<CloudCog size={18} />} label="Sync" end={syncDetail(status)} onClick={() => setSyncOpen(true)} />
+        <Row icon={<CloudCog size={18} />} label="Sync" detail={syncDetail(status)} onClick={() => setSyncOpen(true)} />
         <Row icon={<FileDown size={18} />} label="Import a deck" detail="BrainSpace or Anki (.apkg)" end={opening ? 'Opening…' : undefined} onClick={onImport} />
+        <Row icon={<Users size={18} />} label="Join a shared space" detail="With the link you got" onClick={onJoin} />
       </Group>
       <Group>
         <Row icon={<Info size={18} />} label="Version" end={version?.version ?? ''} />

@@ -7,20 +7,24 @@ studying on the go, with a window of its own and three tabs:
   adds a card (a deck, a front and a back).
 - **Statistics**: the streak, today's answers, how much is remembered, the cards by stage, and the reviews due in the
   next two weeks.
-- **Settings**: Sync, importing a deck file or an Anki package, and the version.
+- **Settings**: Sync, importing a deck file or an Anki package, joining a shared space, and the version.
 
 Settings › Sync keeps it the same as the desktop app, through a folder on the phone (one that Syncthing or a cloud app
-keeps in sync, chosen in the system's folder picker) or a WebDAV server. The sync's keys and the WebDAV password are
-kept in the Android Keystore or the iOS Keychain. The phone cannot sign in to a BrainSpace sync server yet.
+keeps in sync, chosen in the system's folder picker), a WebDAV server or a BrainSpace sync server. The server's sign-in
+page opens in the browser, which leads back to the app. The sync's keys and the passwords are kept in the Android
+Keystore or the iOS Keychain.
+
+**Open in BrainSpace** on the page of a shared space's link opens the app, which joins the space; you can also paste the
+link in Settings › Join a shared space. The phone gets the decks of the space, and Learn lists them under its name.
+Sharing a space, its members and leaving it are for the desktop.
 
 Everything else is for the desktop: editing and browsing cards, deck options, card types other than basic and
-reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, folders, spaces, the card graph,
+reversed (the phone asks them as basic cards), plug-ins, the MCP server, notes, PDFs, arranging folders, the card graph,
 the calendar, CSV import or export, printing, and backups.
 
-The desktop app syncs folders, spaces and the notes folder too, but the phone does not read them yet, so it shows a flat
-list of decks. A deck
+The phone syncs folders and spaces without the notes and files in them, and shows a deck's folder below its name. A deck
 with subdecks that the desktop turned into a folder arrives as separate decks, plus a "Default (<name>)" deck with
-the parent deck's own cards. No cards or progress are lost, only the grouping. Syncing folders and spaces is
+the parent deck's own cards. No cards or progress are lost. Showing folders and spaces as on the desktop is
 [#244](https://github.com/BrainSpace-app/BrainSpace/issues/244); syncing notes, PDFs and other files is
 [#245](https://github.com/BrainSpace-app/BrainSpace/issues/245).
 
@@ -90,6 +94,9 @@ iPhone and run the app.
   on SQLite compiled to WebAssembly (`@sqlite.org/sqlite-wasm`). The database is a file in the origin private file
   system (OPFS), through SQLite's `opfs-sahpool` VFS. `src/main/serviceHandlers.ts` answers the same channels as
   on the desktop.
+- The worker syncs with the desktop's `SyncCore` (`mobile/src/sync.ts`). Requests to a sync server go through the native
+  plug-in, as the server allows no other origins; changes arrive through a WebSocket. The folders are rows in the
+  database (`mobile/src/folders.ts`) instead of folders on a disk.
 - Card images are stored in the app's data folder with `@capacitor/filesystem` (`mobile/src/media.ts`) and shown
   from its Capacitor URL.
 - Node's modules, which the shared modules also import for desktop-only parts, are replaced by

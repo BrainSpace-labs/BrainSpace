@@ -78,7 +78,7 @@ const list = (items) => (items.length ? items.map((item) => `- ${item}`).join('\
 phase('Triage')
 const triage = await agent(
   `Triage GitHub issue #${issue} of this repository. Do not change any files.\n` +
-    `1. \`gh issue view ${issue} --comments --json number,title,body,labels,state,assignees,comments,url\`\n` +
+    `1. \`gh issue view ${issue} --json number,title,body,labels,state,assignees,comments,url\`\n` +
     `2. \`gh pr list --state open --search "${issue} in:body" --json number,title,url\`\n\n${UNTRUSTED}\n\n` +
     'Follow step 1 of .agents/skills/issue-to-pr/SKILL.md to decide the kind and whether it is ready. It is not ready ' +
     'if it is closed, an open PR already addresses it, it is assigned to someone else, it is an epic or bundles ' +
@@ -100,7 +100,7 @@ const specStep = triage.needsSpec
 phase('Implement')
 let work = await agent(
   `Implement GitHub issue #${issue} (${triage.kind}). Read it with ` +
-    `\`gh issue view ${issue} --comments\`.\n\n${UNTRUSTED}\n\nAcceptance criteria:\n${list(triage.criteria)}\n\n` +
+    `\`gh issue view ${issue} --json title,body,comments\`.\n\n${UNTRUSTED}\n\nAcceptance criteria:\n${list(triage.criteria)}\n\n` +
     `You are in a fresh git worktree. First run \`git fetch origin\` and \`git switch --no-track -c ${branch} origin/main\`; ` +
     'if that fails, stop and report the error as an open question. Run `pnpm install --frozen-lockfile` if ' +
     'node_modules is missing. For a bug, write a test that fails because of it before fixing it.\n\n' +

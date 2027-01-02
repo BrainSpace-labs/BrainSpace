@@ -1,8 +1,8 @@
 # Sync and sharing
 
 Sync keeps your decks, cards, learning progress, review history, folders, spaces, calendar, notes, PDFs with their
-highlights and other files the same on all your devices. The mobile app gets the decks, cards, images, progress and
-reviews, but not the folders, spaces, notes and files yet. Appearance settings and assistant chats are not synced.
+highlights and other files the same on all your devices. The mobile app gets everything but the notes, PDFs and files, and
+shows folders and spaces with their decks only. Appearance settings and assistant chats are not synced.
 It is off until you set it up in **Settings › Sync**. BrainSpace works as before while a sync target cannot be
 reached; changes wait and are sent later.
 

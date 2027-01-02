@@ -71,14 +71,14 @@ export function SyncSettings({ notify }: { notify: Notify }) {
           <Info aria-hidden />
           <AlertDescription>
             <p className={styles.note}>
-              <b>Not synced on this device yet:</b> folders, spaces, notes, PDFs and other files. Decks from your other devices appear here at the top level.
+              <b>Not on this device yet:</b> notes, PDFs and other files. Your folders and spaces show here with their decks only.
             </p>
           </AlertDescription>
         </Alert>
       )}
       <PlaceSettings place="cloud" status={status.cloud} both={!!status.server.target} onStatus={setStatus} notify={notify} />
-      {!isMobile && <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />}
-      {!isMobile && (status.cloud.target || status.server.target) && <LibrarySettings library={status.library} onStatus={setStatus} notify={notify} />}
+      <PlaceSettings place="server" status={status.server} both={!!status.cloud.target} onStatus={setStatus} notify={notify} />
+      {(!isMobile || !!status.library.heldBack?.length) && (status.cloud.target || status.server.target) && <LibrarySettings library={status.library} onStatus={setStatus} notify={notify} />}
     </>
   )
 }
@@ -102,10 +102,12 @@ function LibrarySettings({ library, onStatus, notify }: { library: SyncLibrarySt
   const run = useRun(notify)
   const { files, folderMissing, left, emptied, heldBack } = library
   return (
-    <SettingsSection title="Notes and files">
-      <SettingRow label="Sync notes and files" description={filesNote(library)}>
-        <SettingsSwitch checked={files} onCheckedChange={(on) => void run(async () => onStatus(await window.api.syncSetFiles(on)))} />
-      </SettingRow>
+    <SettingsSection title={isMobile ? 'Shared spaces' : 'Notes and files'}>
+      {!isMobile && (
+        <SettingRow label="Sync notes and files" description={filesNote(library)}>
+          <SettingsSwitch checked={files} onCheckedChange={(on) => void run(async () => onStatus(await window.api.syncSetFiles(on)))} />
+        </SettingRow>
+      )}
       {folderMissing && (
         <Alert variant="destructive" className={styles.notice}>
           <Info aria-hidden />
@@ -380,15 +382,17 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                     <Button size="sm" disabled={busy} onClick={() => signInAgain('browser')}>
                       Sign in again…
                     </Button>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => signInAgain('window')}
-                      title="If the browser cannot reach this computer's address, e.g. in a locked-down browser"
-                    >
-                      or in a window of BrainSpace
-                    </Button>
+                    {!isMobile && (
+                      <Button
+                        variant="link"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => signInAgain('window')}
+                        title="If the browser cannot reach this computer's address, e.g. in a locked-down browser"
+                      >
+                        or in a window of BrainSpace
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
@@ -561,10 +565,10 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
     <SettingsSection title={title}>
       <p className={`muted small ${styles.intro}`}>
         {place === 'server'
-          ? `A BrainSpace sync server keeps your decks, cards, learning progress, spaces and notes the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
-              both ? 'It gets everything your cloud storage gets; the two are kept the same.' : 'You can use it on its own or together with the sync through a folder, WebDAV or a plug-in’s storage: then both get everything.'
+          ? `A BrainSpace sync server keeps your decks, cards, learning progress${isMobile ? ' and spaces' : ', spaces and notes'} the same on all your devices, and lets you share decks with other people. Everything is encrypted on this device before it goes there. ${
+              both ? 'It gets everything your cloud storage gets; the two are kept the same.' : `You can use it on its own or together with the sync through ${isMobile ? 'a folder or WebDAV' : 'a folder, WebDAV or a plug-in’s storage'}: then both get everything.`
             }`
-          : `Keeps your decks, cards, ${isMobile ? 'images and learning progress' : 'learning progress, spaces and notes'} the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …)${
+          : `Keeps your decks, cards, ${isMobile ? 'images, folders and learning progress' : 'learning progress, spaces and notes'} the same on all your devices, through a folder that a cloud service keeps in sync (iCloud Drive, Dropbox, OneDrive, Syncthing, …)${
               isMobile ? ' or a WebDAV server such as Nextcloud' : ', a WebDAV server such as Nextcloud, or a storage a plug-in provides'
             }. BrainSpace works as before without it.`}
       </p>
@@ -672,9 +676,11 @@ function PlaceSettings({ place, status, both, onStatus: setStatus, notify }: Pla
                   <Button size="sm" disabled={busy} onClick={() => signIn('browser')}>
                     Sign in…
                   </Button>
-                  <Button variant="link" size="sm" disabled={busy} onClick={() => signIn('window')} title="If the browser cannot reach this computer's address, e.g. in a locked-down browser">
-                    or in a window of BrainSpace
-                  </Button>
+                  {!isMobile && (
+                    <Button variant="link" size="sm" disabled={busy} onClick={() => signIn('window')} title="If the browser cannot reach this computer's address, e.g. in a locked-down browser">
+                      or in a window of BrainSpace
+                    </Button>
+                  )}
                   <span className="muted small">
                     {[
                       serverInfo.local && (serverInfo.registration ? 'with your email and password, or create an account' : 'with your email and password'),

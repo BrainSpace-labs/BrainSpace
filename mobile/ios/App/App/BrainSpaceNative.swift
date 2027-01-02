@@ -16,6 +16,12 @@ private struct NativeError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+private final class RedirectRefuser: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// What the sync needs from iOS (mobile/src/native.ts): a folder chosen in the Files app, kept as a security-scoped
 /// bookmark; HTTP with WebDAV's methods and binary bodies; secrets in the Keychain.
 @objc(BrainSpaceNativePlugin)
@@ -31,12 +37,14 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
         CAPPluginMethod(name: "folderExists", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "makeFolder", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "http", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openPage", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secretGet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secretSet", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "secretDelete", returnType: CAPPluginReturnPromise)
     ]
 
     private var picking: CAPPluginCall?
+    private let sessionWithoutRedirects = URLSession(configuration: .ephemeral, delegate: RedirectRefuser(), delegateQueue: nil)
     private let work = DispatchQueue(label: "app.brainspace.native", attributes: .concurrent)
 
     // MARK: the folder
@@ -196,7 +204,8 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
             request.setValue("\(value)", forHTTPHeaderField: name)
         }
         if let body = call.getString("body") { request.httpBody = Data(base64Encoded: body) }
-        URLSession.shared.dataTask(with: request) { data, response, error in
+        let session = call.getBool("followRedirects") ?? true ? URLSession.shared : sessionWithoutRedirects
+        session.dataTask(with: request) { data, response, error in
             if let error = error {
                 call.reject(error.localizedDescription)
                 return
@@ -209,6 +218,18 @@ public class BrainSpaceNativePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPick
             for (name, value) in response.allHeaderFields { headers["\(name)"] = "\(value)" }
             call.resolve(["status": response.statusCode, "headers": headers, "body": (data ?? Data()).base64EncodedString()])
         }.resume()
+    }
+
+    @objc func openPage(_ call: CAPPluginCall) {
+        guard let address = call.getString("url"), let url = URL(string: address) else {
+            call.reject("No address")
+            return
+        }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { opened in
+                if opened { call.resolve() } else { call.reject("No app on this device can open the page") }
+            }
+        }
     }
 
     // MARK: secrets

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Notes } from '../notes'
+import { Notes, spelledOnDisk } from '../notes'
 import { movedPath, noteCount, noteDate, noteExcerpt, plainLine, plainMatch, relink, resolveNotePath, withoutTitle, wordCount } from '../../shared/notes'
 
 let root: string
@@ -15,7 +15,42 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(join(root, '..'), { recursive: true, force: true }))
 
+describe('spelledOnDisk', () => {
+  const namesIn = (folders: Record<string, string[]>) => (folder: string) => folders[folder] ?? []
+
+  it('gives each part of a path its spelling on disk', () => {
+    const disk = namesIn({ '': ['Biology', 'Physics'], Biology: ['Week 1'], 'Biology/Week 1': ['Intro.md'] })
+    expect(spelledOnDisk('biology/WEEK 1/intro.MD', disk)).toBe('Biology/Week 1/Intro.md')
+    expect(spelledOnDisk('Biology/Week 1', disk)).toBe('Biology/Week 1')
+  })
+
+  it('finds a name that is stored with other Unicode normalisation', () => {
+    const stored = 'Übung'.normalize('NFD')
+    expect(spelledOnDisk('Übung'.normalize('NFC'), namesIn({ '': [stored] }))).toBe(stored)
+    expect(spelledOnDisk('übung'.normalize('NFC'), namesIn({ '': [stored] }))).toBe(stored)
+    expect(spelledOnDisk(stored, namesIn({ '': [stored.normalize('NFC')] }))).toBe(stored.normalize('NFC'))
+  })
+
+  it('takes the closest name where names differ only in case or normalisation', () => {
+    expect(spelledOnDisk('biology', namesIn({ '': ['Biology', 'biology'] }))).toBe('biology')
+    const names = ['Übung', 'übung'].map((name) => name.normalize('NFD'))
+    expect(spelledOnDisk('übung'.normalize('NFC'), namesIn({ '': names }))).toBe(names[1])
+  })
+
+  it('finds nothing when no name on disk matches', () => {
+    expect(spelledOnDisk('Biology.', namesIn({ '': ['Biology'] }))).toBeNull()
+  })
+})
+
 describe('Notes', () => {
+  it('keeps the name of a link in a path', () => {
+    mkdirSync(join(root, 'Real'), { recursive: true })
+    writeFileSync(join(root, 'Real', 'Intro.md'), '')
+    symlinkSync(join(root, 'Real'), join(root, 'Link'))
+    expect(notes.onDisk('Link/Intro.md')).toBe('Link/Intro.md')
+    expect(notes.onDisk('Link/Other.md')).toBeNull()
+  })
+
   it('lists folders first, then notes, by name, leaving out other and hidden files', () => {
     mkdirSync(join(root, 'Neuroscience', 'Lectures'), { recursive: true })
     mkdirSync(join(root, '.git'))
