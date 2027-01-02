@@ -35,7 +35,7 @@ check result, a crash marker, what the user agreed to (1.6) and the developer mo
   lets it register pages, navigation entries, panels, dashboard blocks, deck actions, deck menu items, card menu
   items, editor toolbar tools, notes editor tools, card renderers, card types, graph views, statistics blocks,
   settings sections and the actions of its menu items, call its script, listen to its script's events, get what the window module of a required plug-in returned,
-  and use the app's API.
+  offer services to other plug-ins and call theirs (1.9), and use the app's API.
 
 What a script may ask of the app (`backend.host(...)`, `src/main/pluginHostApi.ts`): the app's own card, deck, study,
 stats and notes API (an allowlist of channels; notes can be read, written and created, never deleted), its own
@@ -59,6 +59,7 @@ exported handlers of the plug-ins it requires. Section 2 says what this allowlis
 | `settings` | window | a plug-in's own settings section |
 | `theme` | manifest only | color themes, chosen in Settings › Appearance (1.12) |
 | `space.background` | manifest only | backgrounds to choose for a space (1.16) |
+| `service` | window | a service other plug-ins can list and call, with streamed parts, questions and cancel (1.9) |
 | `menu.item` | window | an item in the app's **Plug-ins** menu, declared in the manifest, with an optional shortcut (1.10) |
 | `study.rating` | script | may change the rating (1 to 4) of an answer before it is recorded |
 | `study.beforeAnswer`, `study.afterAnswer` | script | told before and after an answer is recorded |
@@ -281,6 +282,38 @@ A plug-in can build on another. The manifest says so with two lists: `requires` 
   script, the base lists a handler in `exports` and the adapter calls it with `plugin.call`. This replaces looking for
   the other plug-in through a global variable of the window: the app loads the base first and keeps an adapter waiting
   while the base is missing, off or broken.
+- **Services:** a plug-in that lists `service` in `extends` offers one with
+  `api.services.provide({ kind, id, title, info?, run(input, call) })`. Any plug-in finds the services of a kind with
+  `api.services.list(kind)` and calls one with `api.services.call({ pluginId, kind, id }, input, options)`.
+  The options are `signal`, `onPart` and `onAsk`. `api.services.onChanged(listener)` is told when services change.
+  `list` returns a new copy each time, so do not pass it to React's `useSyncExternalStore`, which would render without
+  end: keep the list in state and read it again in `onChanged`.
+  BrainSpace 0.5.0 and older do not know `service` and have no `api.services`: they refuse the plug-in that offers, but
+  install the one that only calls, which then fails. Both should set `"minAppVersion": "0.5.1"`.
+- **Several providers:** the provider chooses `kind`, `id` and `title`, so two plug-ins can use the same ones; only
+  `pluginId` is set by the app. Let the user choose the provider, and store its `pluginId`.
+- **In the service's `run`:**
+  - `call.caller` is the id of the calling plug-in. The app sets it, so the caller cannot fake it.
+  - `call.emit(part)` sends a part to the caller's `onPart`.
+  - `await call.ask(question)` waits for the caller's `onAsk` to return the answer.
+  - `call.signal` aborts when the caller cancels or one of the two plug-ins is unloaded.
+- **The caller cancels** with `signal`: its call rejects at once with the signal's reason, even if `run` ignores it. A
+  question still waiting is rejected with the same reason. An answer that comes later is ignored.
+- **No time limit:** a call stays open until the service answers, the caller cancels or one of the two plug-ins is
+  unloaded. Pass `signal: AbortSignal.timeout(60_000)` to give up after a minute. Do not wait for a call in `activate`,
+  which has to finish within 10 seconds.
+- **At most 100 open calls:** a plug-in that has 100 calls open cannot start another one; the call rejects with an error
+  that names both plug-ins. This also ends two services that call each other in a circle and wait for the answer.
+- **The service's `run`** settles the call: its result or its error goes to the caller. A question the service did
+  not wait for is rejected with "The call has ended".
+- **Plain data only:** info, input, parts, questions, answers and results are copied with `structuredClone`. A function
+  or a DOM node is refused with an error that says so. The reason of a cancelled or failed call or question is copied
+  too: a `DOMException` such as an `AbortError` keeps its name, but a custom error class arrives as a plain `Error`, as
+  does a reason that cannot be copied.
+- **Ownership:** the app sets the provider's id, so another plug-in cannot replace or remove a service. Offering the
+  same kind and id twice is an error. When the provider is unloaded, its services go and its running calls reject with
+  an error that names it. When the caller is unloaded, its running calls are aborted and its `onChanged` listeners are
+  removed.
 - **Not covered:** `requires` takes ids only (no version, no optional requirement), and the install confirmation does
   not list it; the manager shows it afterwards.
 
@@ -297,6 +330,39 @@ export function activate(api: PluginUiApi) {
 export async function activate(api: PluginUiApi) {
   const base = (await api.require('base')) as { register(id: string, provider: Provider): void }
   base.register('my-adapter', myProvider)
+}
+```
+
+A plug-in that offers a service, and one that calls it (`"extends": ["service"]` in the offering plug-in's manifest, and
+`"requires": ["translator"]` and `"menuItems": [{ "id": "upper", "label": "Upper case" }]` in the calling one's; both set
+`"minAppVersion": "0.5.1"`):
+
+```ts
+// ui.tsx of "translator"
+export function activate(api: PluginUiApi) {
+  api.services.provide({
+    kind: 'translate',
+    id: 'upper',
+    title: 'Upper case',
+    run(input, call) {
+      call.emit({ progress: 'working' })
+      return Promise.resolve({ text: String(input).toUpperCase() })
+    }
+  })
+}
+
+// ui.tsx of "notes-helper"
+export function activate(api: PluginUiApi) {
+  api.register.menuItem({
+    id: 'upper',
+    async run(host) {
+      const answer = await api.services.call({ pluginId: 'translator', kind: 'translate', id: 'upper' }, 'hello', {
+        signal: AbortSignal.timeout(60_000),
+        onPart: (part) => console.log('part', part)
+      })
+      host.notify((answer as { text: string }).text)
+    }
+  })
 }
 ```
 
@@ -714,6 +780,7 @@ exports, even if that plug-in has more permissions.
 | `graph.view` | `register.graphView` | `{ id, label, icon?, render({ graph, deckIds, host, selectedCardId, onSelectCard, onEditCard }) }` for a view declared in `graphViews` (1.13) |
 | `stats.block` | `register.statsBlock` | `{ id, title, render({ host, deck, deckIds, stats, heatmap }) }` for a block declared in `statsBlocks` (1.14) |
 | `space.setup` | `register.spaceSetup` | `{ id, title, render({ host, name, value, onChange }), onCreated({ path, value }, host) }`: a part of the last step of making a space; `onCreated` gets the chosen value once the space is made (1.17) |
+| `service` | `api.services.provide` | `{ kind, id, title, info?, run(input, call) }`; see 1.9 |
 
 `api.setVisible(kind, id, visible)` hides or shows one of your own buttons at once, without a reload. `kind` is `nav`,
 `panel`, `deckAction`, `deckMenu`, `cardMenu`, `editorTool` or `noteTool`, and `id` the id you registered with it. An id
@@ -1043,10 +1110,11 @@ node plugins/answer-counter/build.mjs data/plugins/answer-counter
 
 - `activate(api)` is called once after the script passed its checks. `api` has: `call`, `on`, `app` (the app's API,
   `window.api`: internal, unversioned, see 4.2), `settings.all()` and `settings.set()` (the visible settings),
-  `fileUrl`, `uploadUrl`, `register`, `require`, `id` and `version`.
+  `fileUrl`, `uploadUrl`, `register`, `services` (1.9), `require`, `id` and `version`.
 - A module may also export `deactivate()`. It is called when the plug-in is unloaded or reloaded, or fails to load,
-  so that it can stop timers and remove listeners it added itself. After that, `api.on` and `api.register` calls of
-  that instance are ignored.
+  so that it can stop timers and remove listeners it added itself. From then on, also inside
+  `deactivate()`, `api.on`, `api.register`, `api.services.provide` and `api.services.onChanged` calls of that instance
+  are ignored, and `api.services.call` rejects.
 - `activate` may return a value (or a promise of one) for the plug-ins that require this one; they get it with
   `await api.require('<id>')` (1.9). `activate` must finish within 10 seconds.
 - Built as one script (IIFE `BrainSpacePlugin`). `react`, `react/jsx-runtime` and `react-dom` come from the app, so
