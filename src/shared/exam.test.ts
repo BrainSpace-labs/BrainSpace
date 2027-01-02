@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CalendarEvent } from './calendar'
-import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, linkJoinedExams, shownExam, unlinkExams, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
+import { dailyResetsBefore, examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, linkJoinedExams, shownExam, unlinkExams, withOwnExamDate, type ExamDeck, type ExamModule } from './exam'
 import { newModule, readSpaces, type Space } from './spaces'
 
 const deck = (id: number, newCards: number, newPerDay: number, more: Partial<ExamDeck> = {}): ExamDeck => ({
@@ -32,6 +32,22 @@ describe('examCountdown', () => {
   })
 })
 
+describe('dailyResetsBefore', () => {
+  it('counts the reset of today only until the study day starts, and never the one on the exam day', () => {
+    expect(dailyResetsBefore(new Date(2026, 11, 24, 0), '2026-12-25')).toBe(1)
+    expect(dailyResetsBefore(new Date(2026, 11, 24, 3, 59), '2026-12-25')).toBe(1)
+    expect(dailyResetsBefore(new Date(2026, 11, 24, 4), '2026-12-25')).toBe(0)
+    expect(dailyResetsBefore(new Date(2026, 11, 24, 23, 59), '2026-12-25')).toBe(0)
+    expect(dailyResetsBefore(new Date(2026, 11, 24, 3), '2027-01-03')).toBe(10)
+    expect(dailyResetsBefore(new Date(2026, 11, 24, 10), '2027-01-03')).toBe(9)
+  })
+
+  it('is nothing on the exam day and after it', () => {
+    expect(dailyResetsBefore(new Date(2026, 11, 25, 1), '2026-12-25')).toBe(0)
+    expect(dailyResetsBefore(new Date(2026, 11, 27, 10), '2026-12-25')).toBe(0)
+  })
+})
+
 describe('limitShortfall', () => {
   it('is nothing when the limits leave room for every new card', () => {
     expect(limitShortfall([deck(1, 100, 10)], {}, {}, 10)).toBeNull()
@@ -50,6 +66,12 @@ describe('limitShortfall', () => {
   it('takes a review limit into account, which new cards use up too', () => {
     expect(limitShortfall([deck(1, 100, 20, { reviewsPerDay: 5, counts: { new: 5, learning: 0, review: 0 } })], {}, {}, 10)).toMatchObject({ startable: 50, decks: [1] })
     expect(limitShortfall([deck(1, 100, 20)], { 'Uni/Math': { newPerDay: null, reviewsPerDay: 3 } }, { 'Uni/Math': { new: null, review: 3 } }, 10)).toMatchObject({ startable: 30, folders: ['Uni/Math'] })
+  })
+
+  it('counts the limits of a folder and of a deck once for every reset left', () => {
+    const used = deck(1, 30, 20, { counts: { new: 0, learning: 0, review: 0 } })
+    expect(limitShortfall([used], {}, {}, 1, 1)).toEqual({ startable: 20, perDay: 20, decks: [1], folders: [] })
+    expect(limitShortfall([used], { Uni: { newPerDay: 15, reviewsPerDay: null } }, { Uni: { new: 0, review: null } }, 2, 2)).toBeNull()
   })
 
   it('counts only what is left of today', () => {

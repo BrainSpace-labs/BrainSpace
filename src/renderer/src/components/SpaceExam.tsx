@@ -2,7 +2,7 @@ import { CalendarPlus, CalendarSearch, Check, GraduationCap, Pencil, Repeat, Sli
 import { useEffect, useMemo, useState } from 'react'
 import type { DeckInfo, FolderOptions } from '../../../shared/api'
 import { fromLocalDate, toLocalDate, type LocalDate } from '../../../shared/calendar'
-import { examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
+import { dailyResetsBefore, examCountdown, examsToChoose, examToAdd, foldersAround, limitShortfall, shownExam, type ExamDeck, type ExamEvent, type ExamModule, type LimitShortfall } from '../../../shared/exam'
 import { cappedCounts, newCardsWithin } from '../../../shared/folderLimits'
 import { useCalendar, useCalendarNow } from '../calendarStore'
 import { titleOf } from '../calendarText'
@@ -165,7 +165,8 @@ export function SpaceExam({
   onDeleteDeck: (deck: DeckInfo) => void
 }) {
   const { spaces: sharedSpaces } = useSharedSpaces()
-  const today = toLocalDate(useCalendarNow())
+  const now = useCalendarNow()
+  const today = toLocalDate(now)
   const rooms = useFolderRooms()
   const { events, save, choose, remove } = useCalendar(notify)
   const [dialog, setDialog] = useState<'edit' | 'new' | null>(null)
@@ -181,14 +182,15 @@ export function SpaceExam({
   const due = useMemo(() => cappedCounts(decks, rooms), [decks, rooms])
   const countdown = date === null ? null : examCountdown(today, date, newCards)
   const daysLeft = countdown?.state === 'ahead' ? countdown.daysLeft : 0
+  const resetsLeft = date === null ? 0 : dailyResetsBefore(now, date)
   const limits = useDailyLimits(daysLeft > 0 && newCards > 0 ? decks : NO_DECKS, version)
   const shortfall = useMemo(() => {
     if (!limits) return null
     const known = decks.flatMap((d): ExamDeck[] =>
       limits.decks[d.id] ? [{ id: d.id, folder: d.folderPath ?? null, newCards: d.progress.new, counts: d.counts, ...limits.decks[d.id] }] : []
     )
-    return limitShortfall(known, limits.folders, rooms, daysLeft)
-  }, [decks, limits, rooms, daysLeft])
+    return limitShortfall(known, limits.folders, rooms, daysLeft, resetsLeft)
+  }, [decks, limits, rooms, daysLeft, resetsLeft])
 
   const here = { module: module.id, space }
   const notYetInCalendar = exam && !shown.inCalendar ? [exam] : []

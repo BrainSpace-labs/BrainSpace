@@ -1,7 +1,8 @@
 import type { Counts, FolderOptions } from './api'
-import { daysBetween, inSpace, nextExam, type CalendarEvent, type EventOf, type LocalDate } from './calendar'
+import { daysBetween, inSpace, nextExam, toLocalDate, type CalendarEvent, type EventOf, type LocalDate } from './calendar'
 import { allocateFolderLimits, folderRooms, type DeckDemand, type FolderRoom } from './folderLimits'
 import type { Space, SpaceModule } from './spaces'
+import { ROLLOVER_HOUR } from './studyDay'
 
 export type ExamModule = Extract<SpaceModule, { kind: 'exam' }>
 export type ExamEvent = EventOf<'exam'>
@@ -114,6 +115,11 @@ export function examCountdown(today: LocalDate, date: LocalDate, newCards: numbe
   return { state: 'ahead', daysLeft, newPerDay: Math.ceil(newCards / daysLeft) }
 }
 
+export function dailyResetsBefore(now: Date, date: LocalDate): number {
+  const resetStillToCome = now.getHours() < ROLLOVER_HOUR
+  return Math.max(daysBetween(toLocalDate(now), date) - (resetStillToCome ? 0 : 1), 0)
+}
+
 export interface ExamDeck {
   id: number
   folder: string | null
@@ -134,18 +140,18 @@ export function limitShortfall(
   decks: readonly ExamDeck[],
   limits: Readonly<Record<string, FolderOptions>>,
   roomsToday: Readonly<Record<string, FolderRoom>>,
-  daysLeft: number
+  daysLeft: number,
+  resetsLeft = daysLeft - 1
 ): LimitShortfall | null {
   if (daysLeft < 1) return null
-  const laterDays = daysLeft - 1
-  const laterOf = (deck: ExamDeck): number => Math.min(deck.newPerDay, deck.reviewsPerDay) * laterDays
+  const laterOf = (deck: ExamDeck): number => Math.min(deck.newPerDay, deck.reviewsPerDay) * resetsLeft
   const today = allocateFolderLimits(
     decks.map((d): DeckDemand => ({ id: d.id, folder: d.folder, review: d.counts.review, new: d.counts.new })),
     roomsToday
   )
   const later = allocateFolderLimits(
     decks.map((d): DeckDemand => ({ id: d.id, folder: d.folder, review: 0, new: Math.min(d.newCards - today.allowed.get(d.id)!.new, laterOf(d)) })),
-    folderRooms(overDays(limits, laterDays), [])
+    folderRooms(overDays(limits, resetsLeft), [])
   )
   const total = decks.reduce((sum, d) => sum + d.newCards, 0)
   const startable = decks.reduce((sum, d) => sum + today.allowed.get(d.id)!.new + later.allowed.get(d.id)!.new, 0)
