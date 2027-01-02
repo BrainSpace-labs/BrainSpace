@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import { findHelp } from '../help'
 import styles from '../css/Help.module.css'
+import { isMobile } from '../platform'
 
 /** Opens the help over the app at a section, e.g. "studying#deck-options"; provided by App. */
 export const HelpContext = createContext<(to: string) => void>(() => {})
@@ -11,7 +12,7 @@ export const HelpContext = createContext<(to: string) => void>(() => {})
  */
 export function HelpLink({ to, label = 'Help' }: { to: string; label?: string }) {
   const openHelp = useContext(HelpContext)
-  if (!findHelp(to)) return null
+  if (isMobile || !findHelp(to)) return null
   return (
     <button
       type="button"

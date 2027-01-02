@@ -13,7 +13,7 @@ The input is an issue number (`123`, `#123`) or URL. If none was given, ask for 
 ## 1. Read the issue
 
 ```sh
-gh issue view <number> --comments --json number,title,body,labels,state,assignees,comments,url
+gh issue view <number> --json number,title,body,labels,state,assignees,comments,url
 gh pr list --state open --search "<number> in:body" --json number,title,headRefName,url
 ```
 

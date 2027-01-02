@@ -22,6 +22,7 @@
   <a class="brand" href="./"><img src="logo.svg" alt="" width="36" height="36">BrainSpace</a>
   <nav class="nav">
     <a href="#tour">Tour</a>
+    <a href="#shared-spaces">Zusammen</a>
     <a href="#funktionen">FAQ</a>
     <a href="#ueber">Über uns</a>
     <a href="roadmap.html">Roadmap</a>
@@ -44,6 +45,7 @@
         <a class="btn" href="#tour">Zur Tour</a>
       </div>
       <p class="platforms">macOS · Windows · Linux</p>
+      <a class="news" href="#shared-spaces">Neu: Shared Spaces <span aria-hidden="true">→</span></a>
     </div>
     <div class="deck" hidden>
       <div class="orbit" aria-hidden="true"></div>
@@ -84,13 +86,40 @@
   </figure>
 </section>
 
+<section id="shared-spaces" class="band shared">
+  <div class="w shared-grid">
+    <div class="shared-text">
+      <p class="kicker">Neu in BrainSpace 0.5</p>
+      <h2 class="title">Lernt <em>zusammen.</em></h2>
+      <p>Teile einen Space mit deiner Lerngruppe. Alle haben dieselben Karten, Notizen und PDFs, und jeder behält den eigenen Lernstand.</p>
+      <ul>
+        <li><strong>Per Link einladen</strong> Du bestimmst, wer bearbeiten und wer nur lesen darf.</li>
+        <li><strong>Gleichzeitig schreiben</strong> Ihr seht live, was die anderen tippen und auf PDFs markieren.</li>
+        <li><strong>Nur für mich</strong> Was privat bleiben soll, sehen die anderen nicht.</li>
+      </ul>
+    </div>
+    <div class="together" role="img" aria-label="Beispiel für einen geteilten Space: Mia und Jonas schreiben gleichzeitig an der Notiz „Zellatmung“, darunter liegt eine Notiz, die nur für mich sichtbar ist.">
+      <div class="together-head"><span>Biologie</span><span class="people"><i class="mia">M</i><i class="jonas">J</i><i>+2</i></span></div>
+      <div class="together-note">
+        <b>Zellatmung</b>
+        <span>Die Glykolyse läuft im Zytoplasma ab.</span>
+        <span>Es folgt der<span class="typed"> Citratzyklus.</span><span class="cursor mia" data-name="Mia"></span></span>
+        <span>Merke:<span class="typed late"> 1 Glukose, 2 Pyruvat</span><span class="cursor jonas" data-name="Jonas"></span></span>
+      </div>
+      <div class="together-private"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Meine Fragen</span><small>Nur für mich</small></div>
+      <div class="together-news"><i class="jonas">J</i>Jonas hat 12 Karten hinzugefügt</div>
+    </div>
+  </div>
+</section>
+
 <section id="funktionen" class="band deep">
   <div class="w questions">
     <h2 class="title">Vor dem Start</h2>
     <div>
       <details><summary>Kann ich meine Anki-Stapel mitnehmen?</summary><p>Importiere eine <code>.apkg</code>-Datei aus Anki, um Karten, Bilder und Lernverlauf zu übernehmen. BrainSpace liest auch CSV- und TSV-Dateien.</p></details>
       <details><summary>Wo liegen meine Notizen und Karten?</summary><p>Auf deinem Rechner. Deine Notizen sind Markdown-Dateien, die du in jedem Texteditor öffnen kannst. Karten und Lernverlauf liegen in einer lokalen SQLite-Datenbank.</p></details>
-      <details><summary>Kann ich auf zwei Rechnern lernen?</summary><p>Ja. Du kannst Stapel und Lernfortschritt über einen Cloud-Ordner, WebDAV oder deinen eigenen BrainSpace-Server synchronisieren. Die Synchronisierung ist optional und Ende-zu-Ende-verschlüsselt.</p></details>
+      <details><summary>Kann ich auf zwei Rechnern lernen?</summary><p>Ja. Karten, Lernfortschritt, Spaces, Notizen und PDFs lassen sich über einen Cloud-Ordner, WebDAV oder deinen eigenen BrainSpace-Server synchronisieren. Das ist optional. Mit einem Sync-Passwort ist alles Ende-zu-Ende-verschlüsselt.</p></details>
+      <details><summary>Was brauchen wir für Shared Spaces?</summary><p>Einen <a href="https://github.com/BrainSpace-app/BrainSpace-Server">BrainSpace-Server</a>, den ihr alle erreicht, und für jede Person ein Konto darauf. Den Server betreibt ihr selbst. Lesen kann er eure Inhalte nicht, denn sie sind Ende-zu-Ende-verschlüsselt.</p></details>
       <details id="ki"><summary>Brauche ich KI zum Lernen?</summary><p>Nein. Du kannst offline lernen. Mit optionalen Plug-ins kannst du dich zum Beispiel auf dem Mac mündlich abfragen lassen. Installiere nur Plug-ins aus vertrauenswürdigen Quellen.</p></details>
     </div>
   </div>

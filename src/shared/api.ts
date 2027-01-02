@@ -10,7 +10,7 @@ import type { SpaceActivityApi } from './spaceActivity'
 import type { SyncCardVersion, SyncConnect, SyncConnected, SyncIdentities, SyncInspect, SyncInvitation, SyncPerson, SyncPlace, SyncPresence, SyncRole, SyncServerInfo, SyncSession, SyncShare, SyncStatus, SyncStorage, SyncTarget } from './sync'
 import type { PluginBackgroundGroup } from './pluginBackgrounds'
 import type { PluginThemeGroup } from './pluginThemes'
-import type { InstallPreview, InstallResult, OfferedPluginBlock, PluginInfo, PluginNotice, PluginUiSource } from './plugins'
+import type { InstallPreview, InstallResult, OfferedPluginBlock, PluginInfo, PluginNotice, PluginQuestion, PluginUiSource } from './plugins'
 import type { RegistryPlugin } from './pluginRegistry'
 import { youTubePlayerPath, type YouTubeVideo } from './links'
 import type { Rating } from './scheduler'
@@ -620,6 +620,7 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   syncRestoreCardVersion(cardId: number, version: SyncCardVersion): Promise<void>
   /** Tells the deck's other members that this user is editing the card now; never called while studying. */
   syncPresence(cardId: number): Promise<void>
+  onSignInLost(handler: () => void): () => void
   /** Another member's presence in a shared deck, as it arrives. */
   onSyncPresence(handler: (presence: SyncPresence) => void): () => void
   /** Deletes one update of the deck on the server (the owner only), e.g. one that does not apply for a member. */
@@ -797,6 +798,9 @@ export interface BrainSpaceApi extends SharedSpacesApi, SpaceActivityApi, LiveNo
   /** The plug-ins turned off that the user has not been told about yet. */
   pluginNotices(): Promise<PluginNotice[]>
   pluginDismissNotice(id: string): Promise<void>
+  pluginQuestion(): Promise<PluginQuestion | null>
+  answerPluginQuestion(id: string, allowed: boolean): Promise<void>
+  onPluginQuestion(handler: (question: PluginQuestion | null) => void): () => void
   /** Imports a file in a plug-in's format into the deck; asks for the file, null when cancelled. */
   importPlugin(pluginId: string, formatId: string, deckId: number): Promise<ImportResult | null>
   /** Exports a deck (null: all cards) in a plug-in's format; null when cancelled. */

@@ -29,7 +29,7 @@ export async function dispatch(handlers: Handlers, { id, channel, args }: Worker
   }
 }
 
-/** Channels that need the desktop app, by prefix or name: plug-ins, the notes folder with its folders and PDFs, shared spaces, the menu bar, and the system's notifications and Apple Calendar. */
+/** Channels that need the desktop app, by prefix or name: plug-ins, the notes folder with its folders and PDFs, sharing spaces, the menu bar, and the system's notifications and Apple Calendar. */
 const DESKTOP_ONLY = [
   'plugin:',
   'mcp:',
@@ -55,9 +55,10 @@ const DESKTOP_ONLY = [
 ]
 /** Deck files and Anki packages, which the mobile app has too. */
 const MOBILE_DATA = ['data:deckFileInfo', 'data:exportDeckFile', 'data:openDeckFile', 'data:importDeckFile', 'data:importApkg']
+const MOBILE_SPACES = ['list', 'openLink', 'join', 'lost', 'takeBack', 'clipboardLink', 'takeOpenedLink'].map((name) => `sharedSpaces:${name}`)
 
 export const unavailable = (channel: string): boolean =>
-  !MOBILE_DATA.includes(channel) && DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
+  !MOBILE_DATA.includes(channel) && !MOBILE_SPACES.includes(channel) && DESKTOP_ONLY.some((p) => channel === p || (p.endsWith(':') && channel.startsWith(p)))
 
 /** Requests by id, waiting for their answers. */
 function requests(send: (request: WorkerRequest, transfer: Transferable[]) => void) {

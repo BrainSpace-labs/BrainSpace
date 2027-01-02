@@ -27,6 +27,7 @@ export const EXTENSION_POINTS = {
   theme: 'A color theme to choose in Settings',
   'space.background': 'A background to choose for a space',
   'space.setup': 'A part of the steps for making a space',
+  service: 'Offers a service that other plug-ins can list and call',
   // the main process: a plug-in's script answers these
   'study.rating': 'Changes the rating of an answer before it is recorded',
   'study.beforeAnswer': 'Is told before an answer is recorded',
@@ -591,6 +592,13 @@ export interface PluginNotice {
   /** Why, in words for the user. */
   reason: string
   at: number
+}
+
+export interface PluginQuestion {
+  id: string
+  title: string
+  text: string
+  action: string
 }
 
 /** The ways a window module and the app talk about plug-ins; event names of main → window. */

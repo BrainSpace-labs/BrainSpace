@@ -1,6 +1,7 @@
 package io.github.brainspaceapp.brainspace;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -25,6 +26,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -56,6 +58,7 @@ public class BrainSpaceNativePlugin extends Plugin {
     private static final String SECRETS = "brainspace-secrets";
     private static final String EXTERNAL_STORAGE = "com.android.externalstorage.documents";
     private static final String SET_ASIDE = ".old-";
+    private static final List<String> NEED_BODY = Arrays.asList("POST", "PUT", "PATCH");
     private static final MediaType BYTES = MediaType.parse("application/octet-stream");
 
     /** Capacitor answers a plug-in's calls on one thread: files and HTTP run here so one does not hold up the rest. */
@@ -65,6 +68,7 @@ public class BrainSpaceNativePlugin extends Plugin {
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .build();
+    private final OkHttpClient httpWithoutRedirects = http.newBuilder().followRedirects(false).followSslRedirects(false).build();
 
     private final Object naming = new Object();
 
@@ -231,6 +235,18 @@ public class BrainSpaceNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openPage(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(call.getString("url", "")));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("No app on this device can open the page");
+        }
+    }
+
+    @PluginMethod
     public void list(PluginCall call) {
         inBackground(call, () -> {
             DocumentFile folder = folder(call.getString("root"), parts(call.getString("path", "")), false);
@@ -351,13 +367,18 @@ public class BrainSpaceNativePlugin extends Plugin {
             String body = call.getString("body");
             Request.Builder request = new Request.Builder().url(call.getString("url"));
             JSObject headers = call.getObject("headers", new JSObject());
+            boolean namesItsType = false;
             for (Iterator<String> names = headers.keys(); names.hasNext(); ) {
                 String name = names.next();
                 request.header(name, headers.getString(name));
+                namesItsType |= name.equalsIgnoreCase("Content-Type");
             }
-            RequestBody content = body == null ? null : RequestBody.create(Base64.decode(body, Base64.DEFAULT), BYTES);
-            request.method(call.getString("method", "GET"), content);
-            try (Response response = http.newCall(request.build()).execute()) {
+            String method = call.getString("method", "GET");
+            byte[] bytes = body != null ? Base64.decode(body, Base64.DEFAULT) : NEED_BODY.contains(method) ? new byte[0] : null;
+            RequestBody content = bytes == null ? null : RequestBody.create(bytes, namesItsType ? null : BYTES);
+            request.method(method, content);
+            boolean follows = Boolean.TRUE.equals(call.getBoolean("followRedirects", true));
+            try (Response response = (follows ? http : httpWithoutRedirects).newCall(request.build()).execute()) {
                 JSObject answer = new JSObject();
                 answer.put("status", response.code());
                 JSObject answerHeaders = new JSObject();
