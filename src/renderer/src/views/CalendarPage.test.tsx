@@ -124,6 +124,31 @@ describe('CalendarPage', () => {
     expect(['2027-01-04', '2027-01-11'].map((d) => cellHas(d, 'Analysis'))).toEqual([true, false])
   })
 
+  it('keeps a cancelled week when the first day of a weekly lecture changes in the editor', async () => {
+    await render([
+      {
+        id: 'l',
+        kind: 'lecture',
+        title: 'Analysis',
+        date: '2026-12-11',
+        time: '10:00',
+        minutes: 90,
+        room: 'H1',
+        repeat: { until: '2027-01-01', skipped: ['2026-12-18'] },
+        space: null
+      }
+    ])
+    click(dayCell('2026-12-11').querySelector('[data-event-id="l"]')!)
+    click(document.querySelector('[aria-label="Edit “Analysis”"]')!)
+    const dialog = document.querySelector('[role="dialog"]')!
+    click(dialog.querySelector('[aria-label="First day"]')!)
+    const popover = [...document.querySelectorAll('[data-slot="popover-content"]')].at(-1)!
+    click([...popover.querySelectorAll('td:not([data-outside]) button')].find((b) => b.textContent.trim() === '12')!)
+    click(button('Save', dialog))
+    expect(saved).toMatchObject([{ date: '2026-12-12', repeat: { until: '2027-01-01', skipped: ['2026-12-19'] } }])
+    expect(['2026-12-12', '2026-12-19', '2026-12-26'].map((d) => cellHas(d, 'Analysis'))).toEqual([true, false, true])
+  })
+
   it('shows exam and deadline countdowns, opens event details in a popover and ticks off deadlines', async () => {
     await render([
       { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-18', time: '09:00', room: 'Audimax', space: 'Uni/Math' },

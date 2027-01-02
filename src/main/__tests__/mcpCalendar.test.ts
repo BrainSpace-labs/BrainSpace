@@ -65,6 +65,13 @@ it('changes only what is given, takes one week out of a series, and deletes', ()
   expect(stored()).toEqual([])
 })
 
+it('keeps a cancelled week when the first day of a series changes', () => {
+  const { id } = call('add_calendar_event', { kind: 'lecture', title: 'Analysis', date: '2026-12-11', time: '10:00', minutes: 90, repeat_until: '2027-01-01' }) as { id: string }
+  call('delete_calendar_event', { id, only_date: '2026-12-18' })
+  call('update_calendar_event', { id, date: '2026-12-12' })
+  expect(days('2026-12-01', '2027-01-31')).toEqual(['2026-12-12 Analysis', '2026-12-26 Analysis'])
+})
+
 it('refuses events the app could not read, and spaces that are not there', () => {
   expect(() => call('add_calendar_event', { kind: 'block', title: 'Study', date: '2026-12-14' })).toThrow('not a valid event')
   expect(() => call('add_calendar_event', { kind: 'exam', title: 'Final', date: '2027-02-30' })).toThrow('not a valid event')

@@ -2,6 +2,7 @@ import { CalendarIcon, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { addDays, DEADLINE_TIME, EVENT_KINDS, fromLocalDate, repeats, toLocalDate, type CalendarEvent, type EventKind, type LocalDate, type LocalTime } from '../../../shared/calendar'
 import { newId } from '../../../shared/spaces'
+import { skippedForFirstDay } from '../../../shared/calendarSeries'
 import { KINDS, minutesText } from '../calendarText'
 import styles from '../css/CalendarEventDialog.module.css'
 import { Button } from './shadcn/button'
@@ -140,7 +141,7 @@ export function eventOf(form: Form, before: CalendarEvent | null): CalendarEvent
   const base = { id: before?.id ?? newId(), title: form.title.trim(), date: form.date, space: form.space }
   if (!form.date) return 'Choose a day.'
   const done = before && 'done' in before && before.kind === form.kind ? before.done : false
-  const skipped = before && repeats(before) ? before.repeat.skipped : []
+  const skipped = before ? skippedForFirstDay(before, form.date) : []
   if (form.weekly && (form.kind === 'lecture' || form.kind === 'other') && form.until < form.date) return 'The last week comes before the first.'
   const repeat = form.weekly ? { until: form.until, skipped } : null
   switch (form.kind) {
