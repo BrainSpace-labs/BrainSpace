@@ -5,6 +5,7 @@ import { appleSource } from '../appleCalendar'
 import { KINDS, timeText, titleOf } from '../calendarText'
 import styles from '../css/CalendarEventPopover.module.css'
 import type { SpaceTag } from './CalendarAgenda'
+import { CalendarSeriesQuestion } from './CalendarSeriesQuestion'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from './shadcn/popover'
@@ -27,7 +28,7 @@ export function CalendarEventPopover({
   occurrence: Occurrence
   space: SpaceTag | null
   onSave: (event: CalendarEvent) => void
-  onEdit: (event: CalendarEvent) => void
+  onEdit: (event: CalendarEvent, date: LocalDate) => void
   onRemove: (event: CalendarEvent, onlyDay?: LocalDate) => void
   children: ReactNode
 }) {
@@ -78,7 +79,7 @@ export function CalendarEventPopover({
                   aria-label={`Edit “${titleOf(event)}”`}
                   onClick={() => {
                     setOpen(false)
-                    onEdit(event)
+                    onEdit(event, date)
                   }}
                 >
                   <Pencil />
@@ -129,29 +130,13 @@ export function CalendarEventPopover({
         )}
         {confirmSeries && (
           <div className={styles.removeAsk}>
-            <p>Remove from this day or the whole series?</p>
-            <div className={styles.removeButtons}>
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() => {
-                  setOpen(false)
-                  onRemove(event, date)
-                }}
-              >
-                Only this day
-              </Button>
-              <Button
-                variant="destructive"
-                size="xs"
-                onClick={() => {
-                  setOpen(false)
-                  onRemove(event)
-                }}
-              >
-                Every week
-              </Button>
-            </div>
+            <CalendarSeriesQuestion
+              date={date}
+              onAnswer={(onlyDay) => {
+                setOpen(false)
+                onRemove(event, onlyDay)
+              }}
+            />
           </div>
         )}
       </PopoverContent>

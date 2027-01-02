@@ -186,6 +186,50 @@ describe('CalendarPage', () => {
     expect(['2026-12-14', '2026-12-21', '2026-12-28'].map((d) => cellHas(d, 'Analysis'))).toEqual([true, false, true])
   })
 
+  it('asks the same before the editor deletes a repeating event', async () => {
+    const series: CalendarEvent = {
+      id: 'l',
+      kind: 'lecture',
+      title: 'Analysis',
+      date: '2026-12-14',
+      time: '10:00',
+      minutes: 90,
+      room: 'H1',
+      repeat: { until: '2026-12-28', skipped: [] },
+      space: null
+    }
+    const pressDelete = (): void => {
+      click(document.querySelector('[aria-label="Edit “Analysis”"]')!)
+      click(button('Delete', document.querySelector('[role="dialog"]')!))
+    }
+    await render([series])
+    click(dayCell('2026-12-21').querySelector('[data-event-id="l"]')!)
+    pressDelete()
+    expect(saved).toEqual([series])
+    click(button('Only this day', document.querySelector('[role="dialog"]')!))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(saved).toEqual([{ ...series, repeat: { until: '2026-12-28', skipped: ['2026-12-21'] } }])
+
+    click(button('Agenda', host))
+    click(host.querySelectorAll('[aria-label="Edit “Analysis”"]')[1])
+    click(button('Delete', document.querySelector('[role="dialog"]')!))
+    click(button('Only this day', document.querySelector('[role="dialog"]')!))
+    expect(saved).toEqual([{ ...series, repeat: { until: '2026-12-28', skipped: ['2026-12-21', '2026-12-28'] } }])
+
+    pressDelete()
+    click(button('Every week', document.querySelector('[role="dialog"]')!))
+    expect(saved).toEqual([])
+  })
+
+  it('deletes an event that does not repeat from the editor at once', async () => {
+    await render([{ id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-11', time: null, room: '', space: null }])
+    click(dayCell('2026-12-11').querySelector('[data-event-id="e"]')!)
+    click(document.querySelector('[aria-label="Edit “Algebra”"]')!)
+    click(button('Delete', document.querySelector('[role="dialog"]')!))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(saved).toEqual([])
+  })
+
   it('undoes an added, a changed and a deleted event', async () => {
     const exam: CalendarEvent = { id: 'e', kind: 'exam', title: 'Algebra', date: '2026-12-11', time: null, room: '', space: null }
     await render([exam])

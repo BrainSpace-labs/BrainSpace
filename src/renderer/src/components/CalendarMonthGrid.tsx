@@ -27,7 +27,7 @@ function EventPill({
   occurrence: Occurrence
   space: SpaceTag | null
   onSave: (event: CalendarEvent) => void
-  onEdit: (event: CalendarEvent) => void
+  onEdit: (event: CalendarEvent, date: LocalDate) => void
   onRemove: (event: CalendarEvent, onlyDay?: LocalDate) => void
   onDragStart: (occurrence: Occurrence) => void
 }) {
@@ -77,7 +77,7 @@ export function CalendarMonthGrid({
   events: CalendarEvent[]
   spaceOf: (event: CalendarEvent) => SpaceTag | null
   onSave: (event: CalendarEvent) => void
-  onEdit: (event: CalendarEvent) => void
+  onEdit: (event: CalendarEvent, date: LocalDate) => void
   onRemove: (event: CalendarEvent, onlyDay?: LocalDate) => void
   onCreate: (date: LocalDate) => void
   onOpenDay: (date: LocalDate) => void

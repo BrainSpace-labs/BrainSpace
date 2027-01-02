@@ -1,5 +1,5 @@
 import { CalendarDays, Pencil, X } from 'lucide-react'
-import { repeats, type CalendarEvent, type Occurrence } from '../../../shared/calendar'
+import { repeats, type CalendarEvent, type LocalDate, type Occurrence } from '../../../shared/calendar'
 import { appleSource } from '../appleCalendar'
 import { KINDS, timeText, titleOf } from '../calendarText'
 import styles from '../css/CalendarAgenda.module.css'
@@ -49,7 +49,7 @@ export function CalendarAgenda({
   /** The space to name on a row; null to name none, as in the space's own calendar. */
   spaceOf: (event: CalendarEvent) => SpaceTag | null
   onSave: (event: CalendarEvent) => void
-  onEdit: (event: CalendarEvent) => void
+  onEdit: (event: CalendarEvent, date: LocalDate) => void
   onRemove: (event: CalendarEvent, onlyDay?: string) => void
 }) {
   if (day.length === 0) return <p className="muted small">Nothing planned.</p>
@@ -92,7 +92,7 @@ export function CalendarAgenda({
               <span className={styles.space} title={`Apple Calendar · ${source.name} · Read only`}>Apple · {source.name}</span>
             ) : (
               <>
-                <Button variant="ghost" size="icon-xs" aria-label={`Edit “${titleOf(event)}”`} onClick={() => onEdit(event)}>
+                <Button variant="ghost" size="icon-xs" aria-label={`Edit “${titleOf(event)}”`} onClick={() => onEdit(event, occurrence.date)}>
                   <Pencil />
                 </Button>
                 <RemoveButton occurrence={occurrence} onRemove={onRemove} />
