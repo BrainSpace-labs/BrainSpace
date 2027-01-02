@@ -31,6 +31,7 @@ import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
 import { loadBlockList } from './pluginBlockList'
 import { PluginManager } from './pluginManager'
+import { PluginQuestions } from './pluginQuestions'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
@@ -107,6 +108,7 @@ const personalize = (): void => void service.personalize().catch((error: unknown
 setTimeout(personalize, 2 * 60_000)
 setInterval(personalize, 30 * 60_000)
 
+let windowOpen = false
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
@@ -186,7 +188,11 @@ const dataAccess: DataAccess = {
   }
 }
 const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
+const pluginQuestions = new PluginQuestions((question) => {
+  emit('mcp:question', question)
+  return windowOpen
+})
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess, pluginQuestions)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
 const trash = (file: string): Promise<string | null> => moveToTrash(file, (f) => Utils.moveToTrash(f))
@@ -344,6 +350,11 @@ win = new BrowserWindow({
   preload: smokeTest ? smokePreload : null,
   rpc
 })
+windowOpen = true
+win.on('close', () => {
+  windowOpen = false
+  pluginQuestions.denyAll()
+})
 Electrobun.events.on(`new-window-open-${win.webview.id}`, (e: { data: { detail: unknown } }) => {
   const url = webAddressOfNewWindow(e.data.detail)
   if (url) Utils.openExternal(url)
@@ -406,6 +417,8 @@ handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
       }))
     : []
 }
+handlers['mcp:question'] = () => pluginQuestions.current()
+handlers['mcp:answerQuestion'] = (id: unknown, allowed: unknown) => pluginQuestions.answer(String(id), allowed === true)
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()

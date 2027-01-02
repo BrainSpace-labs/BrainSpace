@@ -47,6 +47,21 @@ export interface NoteFile {
   bytes: number
 }
 
+export function spelledOnDisk(path: string, namesIn: (folder: string) => string[]): string | null {
+  const composed = (name: string): string => name.normalize('NFC')
+  const folded = (name: string): string => composed(name).toLowerCase()
+  let spelled = ''
+  for (const part of path.split('/')) {
+    const names = namesIn(spelled)
+    const name = names.includes(part)
+      ? part
+      : (names.find((n) => composed(n) === composed(part)) ?? names.find((n) => folded(n) === folded(part)))
+    if (name === undefined) return null
+    spelled = spelled ? `${spelled}/${name}` : name
+  }
+  return spelled
+}
+
 export class Notes {
   constructor(readonly root: string) {}
 
@@ -58,6 +73,10 @@ export class Notes {
     const file = join(this.root, ...parts)
     if (!staysInside(file, this.root)) throw new Error(`Not a path in the notes folder: ${path}`)
     return file
+  }
+
+  onDisk(path: string): string | null {
+    return existsSync(this.absolute(path)) ? spelledOnDisk(path, (folder) => readdirSync(this.absolute(folder))) : null
   }
 
   tree(): NoteEntry[] {
