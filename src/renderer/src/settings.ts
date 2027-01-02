@@ -21,6 +21,21 @@ export async function reloadSettings(): Promise<void> {
   watchers.forEach((watch) => watch())
 }
 
+export async function reloadSetting(key: string): Promise<void> {
+  let before: unknown
+  let stored: unknown
+  do {
+    before = loaded[key]
+    try {
+      stored = (await window.api.settings())[key]
+    } catch {
+      return
+    }
+  } while (loaded[key] !== before)
+  loaded[key] = stored
+  watchers.forEach((watch) => watch(key))
+}
+
 /** A stored setting; `read` turns what is stored (possibly from an older version, or nothing) into a value. */
 export function useSetting<T>(key: string, read: (stored: unknown) => T): [T, (update: T | ((current: T) => T)) => void] {
   const [value, setValue] = useState(() => read(loaded[key]))

@@ -3,8 +3,9 @@ import * as ReactDOM from 'react-dom'
 import * as ReactDOMClient from 'react-dom/client'
 import * as jsxRuntime from 'react/jsx-runtime'
 import type { PluginInfo, PluginUiSource } from '../../../shared/plugins'
-import type { PluginModule, PluginRegistrations, PluginUiApi } from '../../../shared/pluginUi'
+import type { PluginCalls, PluginModule, PluginRegistrations, PluginUiApi } from '../../../shared/pluginUi'
 import { errorMessage } from '../util'
+import { pluginCallsOf } from './calls'
 import { refreshPluginInfos } from './info'
 import { registrationsFor, registry } from './registry'
 import { services } from './services'
@@ -125,6 +126,17 @@ function whileLive(entry: Entry, register: PluginRegistrations): PluginRegistrat
   return Object.fromEntries(guarded) as PluginRegistrations
 }
 
+function callsWhileLive(id: string, entry: Entry, calls: PluginCalls): PluginCalls {
+  const guarded = Object.entries(calls).map(([name, call]) => [
+    name,
+    async (...args: never[]) => {
+      if (entry.disposed) throw new Error(`The plug-in ${id} is unloaded and can no longer use api.calls.${name}`)
+      return (call as (...args: never[]) => Promise<unknown>)(...args)
+    }
+  ])
+  return Object.fromEntries(guarded) as PluginCalls
+}
+
 function deactivateInBackground(id: string, module: PluginModule | null): void {
   if (!module?.deactivate) return
   withTimeout(Promise.resolve().then(() => module.deactivate?.()), 'deactivate of the plug-in').catch((e) => console.error(`Plug-in ${id}: deactivate failed`, e))
@@ -161,6 +173,7 @@ function createApi(source: PluginUiSource, entry: Entry, require: PluginUiApi['r
       return off
     },
     app: window.api,
+    calls: callsWhileLive(id, entry, pluginCallsOf(window.api)),
     settings: {
       all: () => window.api.pluginSettings(id),
       set: (key, value) => window.api.pluginSetSetting(id, key, value)
