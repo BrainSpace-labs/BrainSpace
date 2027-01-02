@@ -29,7 +29,9 @@ import { moveToTrash } from './trash'
 import type { SubdeckMigrationProgress } from '../shared/api'
 import { PACKAGED_WINDOW_URL, startMediaServer } from './mediaServer'
 import { webAddressOfNewWindow } from './newWindows'
+import { loadBlockList } from './pluginBlockList'
 import { PluginManager } from './pluginManager'
+import { PluginQuestions } from './pluginQuestions'
 import type { McpEndpoint } from './pluginHostApi'
 import { buildMenu, setMenuPlugins, setMenuSpaces } from './menu'
 import { parsePluginMenuAction, pluginMenu } from './pluginMenu'
@@ -42,6 +44,8 @@ import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { joinLinkOf } from '../shared/sharedSpaces'
 import { EmbeddingCache } from './embeddings'
+import { appSocketPath, handLinkToRunningApp, openLinksFromBrowser, startedWithJoinAddress } from './browserLinks'
+import { takeAddressesFromLaterStarts } from './runningApp'
 import { GraphMethods } from './graphMethods'
 import { watchOutsideChanges } from './outsideChanges'
 import { ownTitleBar, titleBarStyle } from '../shared/windowChrome'
@@ -76,6 +80,22 @@ function appDataDirectory(): string {
 const dataDir = process.env.BRAINSPACE_DATA_DIR || join(appDataDirectory(), 'BrainSpace')
 mkdirSync(dataDir, { recursive: true })
 
+const appSocket = appSocketPath(dataDir)
+const joinAddressAtStart = startedWithJoinAddress()
+if (joinAddressAtStart && (await handLinkToRunningApp(appSocket, joinAddressAtStart))) {
+  process.exit(0)
+  await new Promise(() => {})
+}
+const earlyAddresses: string[] = []
+let takeAddress = (address: string): void => void earlyAddresses.push(address)
+const laterStarts =
+  process.platform !== 'darwin' && !smokeTest
+    ? await takeAddressesFromLaterStarts(appSocket, (address) => takeAddress(address)).catch((error: unknown) => {
+        console.error('links from the browser cannot reach this window', error)
+        return null
+      })
+    : null
+
 const databasePath = join(dataDir, 'brainspace.db')
 const store = new Store(databasePath)
 const media = new MediaStore(join(dataDir, 'media'))
@@ -88,6 +108,7 @@ const personalize = (): void => void service.personalize().catch((error: unknown
 setTimeout(personalize, 2 * 60_000)
 setInterval(personalize, 30 * 60_000)
 
+let windowOpen = false
 let win: BrowserWindow<ReturnType<typeof BrowserView.defineRPC<BrainSpaceRPC>>> | null = null
 const emit = (name: string, payload?: unknown): void => {
   win?.webview.rpc?.send.event({ name, payload: toWire(payload) })
@@ -113,7 +134,8 @@ const plugins = new PluginManager({
   runtime: process.execPath,
   sandbox: pluginSandbox,
   secrets: systemSecrets('BrainSpace plug-ins'),
-  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version)
+  appVersion: async () => (process.env.BRAINSPACE_PROJECT_DIR ? null : (await Updater.getLocalInfo()).version),
+  loadBlockList: () => loadBlockList(process.env.BRAINSPACE_PLUGIN_BLOCK_LIST)
 })
 service.offeredCardTypes = () => plugins.liveCardTypes()
 // the window's imports of Anki packages and the MCP server's take turns
@@ -166,7 +188,11 @@ const dataAccess: DataAccess = {
   }
 }
 const mcp = new McpController(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
-const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess)
+const pluginQuestions = new PluginQuestions((question) => {
+  emit('mcp:question', question)
+  return windowOpen
+})
+const internalMcp = new InternalMcp(service, media, onMcpChange, plugins.tools, notesAccess, dataAccess, pluginQuestions)
 
 // sync across devices through a folder or a WebDAV server, when set up in Settings
 const trash = (file: string): Promise<string | null> => moveToTrash(file, (f) => Utils.moveToTrash(f))
@@ -214,14 +240,20 @@ const sync = new SyncController({
 // a deck file opened in Finder (double-click, Open With, dropped on the Dock icon) arrives as a file:// URL, maybe
 // before the window has loaded; the window takes it when told, or when it loads
 let openedFile: string | null = null
-let openedLink: string | null = null
+let openedLink: string | null = joinAddressAtStart && joinLinkOf(joinAddressAtStart)
+const openJoinAddress = (address: string): boolean => {
+  const link = joinLinkOf(address)
+  if (!link) return false
+  openedLink = link
+  emit('sharedSpaces:linkOpened')
+  return true
+}
+takeAddress = (address) => {
+  if (openJoinAddress(address)) win?.activate()
+}
+earlyAddresses.forEach(takeAddress)
 Electrobun.events.on('open-url', (e: { data: { url: string } }) => {
-  const link = joinLinkOf(e.data.url)
-  if (link) {
-    openedLink = link
-    emit('sharedSpaces:linkOpened')
-    return
-  }
+  if (openJoinAddress(e.data.url)) return
   const url = new URL(e.data.url)
   if (url.protocol !== 'file:' || !(url.pathname.endsWith(`.${EXTENSION}`) || url.pathname.endsWith(`.${SPACE_EXTENSION}`))) return
   openedFile = fileURLToPath(url)
@@ -318,6 +350,11 @@ win = new BrowserWindow({
   preload: smokeTest ? smokePreload : null,
   rpc
 })
+windowOpen = true
+win.on('close', () => {
+  windowOpen = false
+  pluginQuestions.denyAll()
+})
 Electrobun.events.on(`new-window-open-${win.webview.id}`, (e: { data: { detail: unknown } }) => {
   const url = webAddressOfNewWindow(e.data.detail)
   if (url) Utils.openExternal(url)
@@ -380,6 +417,8 @@ handlers['app:pluginBlocks'] = (list: typeof pluginBlocks) => {
       }))
     : []
 }
+handlers['mcp:question'] = () => pluginQuestions.current()
+handlers['mcp:answerQuestion'] = (id: unknown, allowed: unknown) => pluginQuestions.answer(String(id), allowed === true)
 handlers['app:menuSpaces'] = (list: MenuSpace[]) => setMenuSpaces(Array.isArray(list) ? list : [])
 handlers['window:action'] = (action: WindowAction) => {
   if (allowedWindowAction(action, dev)) windowActions[action]()
@@ -389,6 +428,14 @@ handlers['window:action'] = (action: WindowAction) => {
 void plugins.start()
 // a plug-in whose files change (a rebuild while developing it) is loaded again, without uninstalling it
 plugins.watch()
+
+if (!smokeTest) {
+  const refreshBlockList = (): void => {
+    if (plugins.list().length > 0) void plugins.refreshBlockList()
+  }
+  setTimeout(refreshBlockList, 5_000)
+  setInterval(refreshBlockList, 60 * 60_000)
+}
 
 const remind = (): void => {
   try {
@@ -408,6 +455,8 @@ if (!smokeTest) {
 }
 Utils.onNotificationClick(() => win?.activate())
 
+if (!smokeTest) openLinksFromBrowser(!dev).catch((error: unknown) => console.error('registering for links from the browser failed', error))
+
 if (mcp.config().enabled) await mcp.start()
 if (!smokeTest) void library.detectCloud().finally(() => sync.start())
 
@@ -416,6 +465,7 @@ const shutDown = async (): Promise<void> => {
   plugins.stop()
   graphMethods.stop()
   stopWatchingOutside()
+  laterStarts?.close()
   await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
 }
 Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {

@@ -28,7 +28,7 @@ import { FolderRoomsContext, useLoadedFolderRooms } from './folderRooms'
 import { useRun } from './hooks'
 import { listenForShortcuts, listenForUndo } from './windowShortcuts'
 import { dropUndo, latestUndo, pushUndo, runUndo, undoLatest, type Undoable } from './undo'
-import { hasOwnTitleBar, isMac, platform } from './platform'
+import { hasOwnTitleBar, isMac, isMobile, platform } from './platform'
 import { listenForScrolling } from './wheelScroll'
 import { CardEditor } from './components/Cards'
 import { DeleteDeckDialog, ForgetDeckDialog } from './components/DeckDialogs'
@@ -47,6 +47,7 @@ import { spaceSurface } from './spaceLook'
 import { SpaceBackgroundsContext, useLoadedBackgrounds } from './plugins/backgrounds'
 import { DeckPage } from './views/DeckPage'
 import { HelpContext } from './components/HelpLink'
+import { PluginQuestionDialog } from './components/PluginQuestionDialog'
 import { SearchDialog } from './components/SearchDialog'
 import { Sidebar } from './components/Sidebar'
 import { SidebarResizer } from './components/SidebarResizer'
@@ -956,6 +957,7 @@ export function App() {
         onSearch={() => setSearchOpen('space')}
         onStudyFolder={(path, ids) => go({ page: 'studyFolder', path, ids })}
         onGraph={(ids) => go({ page: 'graphFolder', path: route.path, ids })}
+        onOpenPlugins={() => openSettings('plugins')}
         reloadDecks={reload}
         onMoved={noteMoved}
         onImported={imported}
@@ -1253,6 +1255,7 @@ export function App() {
           </DialogContent>
         </Dialog>
 
+        {!isMobile && <PluginQuestionDialog />}
         <ImportProgressOverlay />
         <SubdeckMigrationOverlay />
 

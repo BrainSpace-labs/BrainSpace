@@ -68,7 +68,7 @@ const fronts = (d: Device, deck?: string): string[] =>
   d.service.searchCards('', deck ? deckId(d, deck) : null, 1000).map((c) => c.front).sort()
 const names = (d: Device): string[] => d.service.decks().map((deck) => deck.path)
 const deckId = (d: Device, path: string): number => d.service.decks().find((deck) => deck.path === path)!.id
-const cardId = (d: Device, front: string): number => d.service.searchCards(front, null, 10).find((c) => c.front === front)!.id
+const cardId = (d: Device, front: string): number => d.service.searchCards('', null, 1000).find((c) => c.front === front)!.id
 
 /** Watches a transport's events until the test ends; `open` settles once the stream is connected. */
 function listen(transport: ServerTransport): { open: Promise<void>; next(kind: string): Promise<string> } {

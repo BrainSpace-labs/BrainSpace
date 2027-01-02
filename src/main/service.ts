@@ -713,6 +713,26 @@ export class Service {
     return snapshot && 'settings' in snapshot ? Object.keys(snapshot.settings) : null
   }
 
+  takesBackImport(token: number): boolean {
+    const snapshot = this.undoStack.get(token)
+    return snapshot !== undefined && ('imported' in snapshot || 'folderImport' in snapshot)
+  }
+
+  cardsOfUndo(token: number): { ids: number[]; deck?: string; onlyBookmarks: boolean } {
+    const snapshot = this.undoStack.get(token)
+    if (snapshot && 'bookmarks' in snapshot) return { ids: snapshot.bookmarks.map(({ id }) => id), onlyBookmarks: true }
+    if (snapshot && 'cards' in snapshot) return { ids: snapshot.cards.cards.map(({ id }) => id), deck: snapshot.decks?.[0].name, onlyBookmarks: false }
+    return { ids: [], onlyBookmarks: false }
+  }
+
+  replacedByUndo(token: number): unknown {
+    const snapshot = this.undoStack.get(token)
+    if (snapshot && 'bookmarks' in snapshot) return snapshot.bookmarks.map(({ id }) => this.store.getCard(id)?.bookmarked)
+    if (snapshot && 'cards' in snapshot) return this.store.snapshot(snapshot.cards.cards.map((card) => card.id)).cards
+    const settings = this.settings()
+    return this.rememberedSettings(token)?.map((key) => settings[key])
+  }
+
   /** Returns how many cards could not go back to their deck, because it was deleted meanwhile. */
   undoChange(token: number): { relocated: number } {
     const snapshot = this.undoStack.get(token)
@@ -763,7 +783,7 @@ export class Service {
     const total = deckId === null ? this.store.cardStatRows(null).length : this.store.cardCount(deckId)
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     const start = Math.max(Math.trunc(offset) || 0, 0)
-    return { total, cards: this.store.search('', deckId, n, start, true).map(record) }
+    return { total, cards: this.store.cardPage(deckId, n, start).map(record) }
   }
 
   /** Every card of the decks and their subdecks, in creation order, for printing. */
@@ -771,7 +791,6 @@ export class Service {
     return this.store.cardsForExport(deckIds).map(record)
   }
 
-  /** The newest cards matching `query`, at most `limit`. */
   searchCards(query: string, deckId: number | readonly number[] | null, limit = SEARCH_LIMIT): CardRecord[] {
     const n = Math.min(Math.max(Math.trunc(limit) || SEARCH_LIMIT, 1), SEARCH_MAX)
     return this.store.search(query, deckId, n).map(record)

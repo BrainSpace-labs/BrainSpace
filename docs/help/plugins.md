@@ -72,6 +72,14 @@ A plug-in can have a script, which works in the background, and a part in the wi
 
 If you are unsure about a plug-in, do not install it.
 
+## Blocked plug-ins
+
+If a plug-in turns out to be harmful, the maintainers of the registry can block it. BrainSpace then turns it off, shows
+**Blocked** with the reason, and does not install it or let you switch it on, also when it came from a file. Nothing is
+deleted: use **Uninstall…** to remove it, or install an update that is not blocked. While you have plug-ins installed,
+BrainSpace loads the list from GitHub once a day, and also before you install one. Offline, it uses the last list it
+loaded. Blocking stops a plug-in from running again; it cannot undo what it already did.
+
 ## The plug-in manager
 
 Each plug-in is listed with its name, version, author and description, and with:
@@ -84,8 +92,8 @@ Each plug-in is listed with its name, version, author and description, and with:
   what the plug-in says it does on your computer, which BrainSpace does not check; it is left out for a plug-in that is
   only a script in the sandbox. The manager also says whether the script runs in a sandbox. A plug-in made for an older version
   is shown with full access to your decks, cards and notes.
-- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, **Waiting for another
-  plug-in** (see below), or **Needs your agreement** (its files were copied in or changed outside BrainSpace).
+- **The status**: **Working**, **Checking…**, **Off**, **Turned off: failed its check**, **Blocked**, **Waiting for
+  another plug-in** (see below), or **Needs your agreement** (its files were copied in or changed outside BrainSpace).
 - **Needs** and **Needed by**: shown when a plug-in works together with others (see below).
 - **Menu items**: the items the plug-in adds to the **Plug-ins** menu, with their shortcuts and a **Run** button (see
   below).
@@ -134,6 +142,21 @@ change replaces the whole text of a note, and BrainSpace does not keep the old t
 matter, and a plug-in does not check that the note stayed as it read it. If you have a note open and have typed in it since it was last saved, your typing is kept and saved
 over what the plug-in wrote. A plug-in can also add buttons above the notes editor that change the text of the open
 note; undo works for those changes ([[⌘Z]]).
+
+## When a plug-in asks to delete or replace something
+
+Some plug-ins let an AI work in BrainSpace. Before such an AI deletes something, replaces what you wrote, resets your
+progress or takes back an earlier change, BrainSpace asks you. The question names the plug-in and what would be lost,
+for example a deck and the number of its cards.
+
+- Choose **Don't allow** or press [[Esc]] to say no. Nothing is changed then, and the plug-in is told that you said no.
+- The button on the right, for example **Delete**, allows it this one time.
+- Without an answer within 2 minutes, nothing is changed.
+
+BrainSpace does not ask when the AI only reads, adds something, or makes a change that loses nothing you wrote, such as
+moving a card. It does not ask before the tags of a card are changed either: this can be undone. It also does not ask
+for what a plug-in does by itself, without these AI tools: see
+[Install only from people you trust](help:plugins#install-only-from-people-you-trust).
 
 ## What plug-ins are told
 

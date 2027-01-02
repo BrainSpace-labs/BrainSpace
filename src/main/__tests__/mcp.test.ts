@@ -455,6 +455,7 @@ it('has an internal server for plug-ins that starts on request, on its own port 
     const endpoint = (await internal.endpoint('quiz'))!
     expect(endpoint.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
     expect(endpoint.token.length).toBeGreaterThan(20)
+    expect(endpoint.asksUser).toBe(true)
     expect(await internal.endpoint('quiz')).toEqual(endpoint)
     expect((await fetch(endpoint.url, { method: 'POST', headers: { Authorization: 'Bearer wrong' } })).status).toBe(401)
     const client = new Client({ name: 'test', version: '1.0.0' })
