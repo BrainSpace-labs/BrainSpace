@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -134,6 +134,16 @@ describe('Notes', () => {
     notes.createNote('', 'A')
     notes.createNote('', 'B')
     expect(() => notes.rename('A.md', 'B')).toThrow('“B.md” already exists')
+  })
+
+  it('changes only the letter case of a note, a folder and a file', () => {
+    notes.createNote('Lectures', 'Study')
+    notes.saveFile('Lectures', 'Slides.pdf', new Uint8Array([1]))
+    expect(notes.rename('Lectures/Study.md', 'study')).toBe('Lectures/study.md')
+    expect(notes.rename('Lectures/Slides.pdf', 'slides')).toBe('Lectures/slides.pdf')
+    expect(notes.rename('Lectures', 'lectures')).toBe('lectures')
+    expect(readdirSync(root)).toEqual(['lectures'])
+    expect(readdirSync(join(root, 'lectures')).sort()).toEqual(['slides.pdf', 'study.md'])
   })
 
   it('does not write a note that was moved away', () => {
