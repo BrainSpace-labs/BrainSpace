@@ -166,6 +166,25 @@ describe('CalendarPage', () => {
     expect(host.querySelector('[aria-label="Month calendar"]')).not.toBeNull()
   })
 
+  it.each([
+    ['down', 6, 19, '06:00'],
+    ['up', 19, 6, '07:00']
+  ])('keeps a lecture that is dragged %s over more than 12 hours at 12 hours', async (_direction, fromHour, toHour, time) => {
+    const hourHeight = 56
+    const pointer = (type: string, hour: number): PointerEvent => new PointerEvent(type, { bubbles: true, button: 0, clientY: hour * hourHeight })
+    await render([])
+    click(button('Day', host))
+    const column = host.querySelector('[data-date="2026-12-11"][style*="height"]')!
+    act(() => void column.dispatchEvent(pointer('pointerdown', fromHour)))
+    act(() => void window.dispatchEvent(pointer('pointermove', toHour)))
+    act(() => void window.dispatchEvent(pointer('pointerup', toHour)))
+    const dialog = document.querySelector('[role="dialog"]')!
+    type(dialog.querySelector<HTMLInputElement>('input:not([type])')!, 'Lab day')
+    click(button('Add', dialog))
+    expect(saved).toMatchObject([{ kind: 'lecture', title: 'Lab day', time, minutes: 720 }])
+    expect(host.querySelector('[data-event-id]')?.textContent).toContain('Lab day')
+  })
+
   it('asks whether to remove only one day or every week of a repeating event', async () => {
     await render([
       {

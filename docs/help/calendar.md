@@ -15,7 +15,7 @@ move across periods, and **Today** (`T`) to jump back.
   open that day, click empty space in a day to add an event, or drag an event onto another day to move it.
 - **Week and Day views** show a 24-hour time grid with all-day events and deadlines pinned in the strip at the top.
   Click or drag across a time slot to create an event for that exact time, drag an event block to reschedule it, or
-  drag its bottom edge to resize its length.
+  drag its bottom edge to resize its length. An event can last up to 12 hours.
 
 - **Lecture:** a start time, a length and a room. Tick **Every week** and set the **Last week** (the end of the
   semester), and it shows on that weekday every week until then.
