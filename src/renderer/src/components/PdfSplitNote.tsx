@@ -71,7 +71,7 @@ export const PdfSplitNote = forwardRef<
 
   useEffect(() => {
     refreshLists()
-  }, [refreshLists])
+  }, [refreshLists, notePath])
 
   const save = useCallback(
     async (targetPath = notePath, quiet = false): Promise<void> => {

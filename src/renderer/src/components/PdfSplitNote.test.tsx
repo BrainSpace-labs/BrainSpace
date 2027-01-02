@@ -85,6 +85,22 @@ it('shows the note name before its folder in the selector', async () => {
   await vi.waitFor(() => expect(labels()).toEqual(['Choose a note…', 'Bellman-Ford (Semester 3/Algorithmen)', 'Inbox']))
 })
 
+it('selects the note under its new name after it was renamed', async () => {
+  const showNote = (name: string) => {
+    window.api.noteTree = () => Promise.resolve([{ kind: 'note', path: `${name}.md`, name }])
+    return act(() => {
+      root.render(<PdfSplitNote pdfPath="Book.pdf" notePath={`${name}.md`} onSelectNote={() => {}} onOpenFullNote={() => {}} notify={() => {}} />)
+      return Promise.resolve()
+    })
+  }
+  const selected = () => host.querySelector('select')!.selectedOptions[0]?.textContent
+  await showNote('A')
+  await vi.waitFor(() => expect(selected()).toBe('A'))
+  await showNote('B')
+  await vi.waitFor(() => expect(selected()).toBe('B'))
+  expect(readNote).toHaveBeenLastCalledWith('B.md')
+})
+
 it('does not take a text read while newer typing was saved', async () => {
   await show(() => {})
   await vi.waitFor(() => expect(host.querySelector('.cm-content')).not.toBeNull())
