@@ -39,6 +39,8 @@ import { appleCalendarHandlers } from './appleCalendarHandlers'
 import { Service } from './service'
 import { systemSecrets } from './secrets'
 import { SyncController } from './sync'
+import { applyUpdateAndQuit } from './selfUpdate'
+import { rememberInstall } from './updateCheck'
 import { quitAfterShutdown } from './shutdown'
 import { SYNC_TARGET_POINT } from './pluginSync'
 import { joinLinkOf } from '../shared/sharedSpaces'
@@ -451,7 +453,21 @@ const shutDown = async (): Promise<void> => {
   laterStarts?.close()
   await Promise.allSettled([sync.stop(), mcp.stop(), internalMcp.stop(), mediaServer.close()])
 }
+const quit = (): void => void Utils.quit(Number(process.exitCode ?? 0))
+let afterShutdown = quit
 Electrobun.events.on('before-quit', quitAfterShutdown(shutDown, () => {
   store.close()
-  Utils.quit(Number(process.exitCode ?? 0))
+  afterShutdown()
 }))
+const tellFailedInstall = () =>
+  Utils.showMessageBox({
+    type: 'error',
+    title: 'Update failed',
+    message: 'The update could not be installed.',
+    detail: 'BrainSpace will close now. Your decks and cards are not affected. Open BrainSpace again to keep using the current version.'
+  })
+handlers['app:installUpdate'] = () => {
+  rememberInstall(service)
+  afterShutdown = () => void applyUpdateAndQuit(Updater, tellFailedInstall, quit)
+  quit()
+}

@@ -101,15 +101,30 @@ tccutil reset SpeechRecognition com.brainspace.speech
 - **Still stuck?** Start the AppImage from a terminal to see its error messages. Or use the `.deb` package
   instead, which installs everything it needs.
 
-## A notice says that BrainSpace has an update
+## Updating BrainSpace
 
-Once a day at most, BrainSpace asks GitHub for the latest release. It tells you when the release has breaking changes
-(a new major version, before 1.0 a new minor version) or fixes a security problem. Smaller updates stay quiet. Click
-View release to open the page with the downloads. Not now hides the notice for that release; the notice about a
-security fix comes back after three days.
+When it starts, BrainSpace asks GitHub for the latest release, once a day at most. While an update is waiting to be
+installed, it checks the update's files on GitHub at every start. What happens next depends on how you installed it:
 
-To stop the check, switch off Settings › Updates › Check for updates. Nothing from your decks or cards is sent either
-way.
+- **On macOS, and on Windows with the Setup:** BrainSpace downloads a newer version in the background and tells you when
+  it is ready. Click **Restart and update** to install it. **Later** hides the notice until the next start.
+- **With the `.deb`, the AppImage or the Windows `.zip`:** BrainSpace does not replace itself. It tells you when a
+  release has breaking changes (a new major version, before 1.0 a new minor version) or fixes a security problem. Click
+  **View release** to open the page with the downloads. **Not now** hides the notice for that release; the notice about
+  a security fix comes back after three days.
+
+If the download fails, BrainSpace shows the notice with **View release** for these important releases and stays quiet
+about smaller ones. It tries the download again at every start. Without an internet connection, an update that was
+already downloaded is offered again at the next start with a connection.
+
+If the installation fails, BrainSpace says so, at the latest when you open it again, and you keep the version you had.
+Click **View release** to download the new version yourself, or wait: the update is offered again at the next start.
+
+To look for an update yourself, click **Check now** in **Settings › Updates**. It also shows smaller releases, and works
+when automatic updates are off.
+
+Your decks, cards and settings stay as they are. To stop the daily check and the download, switch off **Settings › Updates ›
+Automatic updates**. Nothing from your decks or cards is sent either way.
 
 ## Updating the AppImage
 

@@ -11,6 +11,8 @@ export const CHECK_INTERVAL = 24 * 60 * 60 * 1000
 /** The setting that holds the answer of the last check. */
 export const UPDATE_CACHE_SETTING = 'updateCheckCache'
 
+export const UPDATE_INSTALL_SETTING = 'updateInstallStarted'
+
 /** What the app keeps of the latest release. */
 interface LatestRelease {
   tag: string
@@ -31,12 +33,15 @@ export interface ReleaseCache {
   write(cached: CachedRelease): void
 }
 
+function readRelease(stored: unknown): LatestRelease | null {
+  const { tag, url, security } = (stored ?? {}) as Partial<LatestRelease>
+  return typeof tag === 'string' && typeof url === 'string' && typeof security === 'boolean' ? { tag, url, security } : null
+}
+
 function readCache(stored: unknown): CachedRelease | null {
   const { checkedAt, etag, release } = (stored ?? {}) as Partial<CachedRelease>
   if (typeof checkedAt !== 'number') return null
-  const { tag, url, security } = release ?? ({} as Partial<LatestRelease>)
-  const kept = typeof tag === 'string' && typeof url === 'string' && typeof security === 'boolean' ? { tag, url, security } : null
-  return { checkedAt, etag: typeof etag === 'string' ? etag : null, release: kept }
+  return { checkedAt, etag: typeof etag === 'string' ? etag : null, release: readRelease(release) }
 }
 
 function parseRelease(json: { tag_name?: unknown; html_url?: unknown; body?: unknown }): LatestRelease | null {
@@ -50,9 +55,9 @@ function parseRelease(json: { tag_name?: unknown; html_url?: unknown; body?: unk
  * release that did not change is a 304, which does not count against GitHub's limit. When GitHub cannot be reached
  * the check is tried again at the next start; when it answers with an error, it waits for a day like any other answer.
  */
-async function latestRelease(cache: ReleaseCache, fetchJson: typeof fetch, now: number): Promise<LatestRelease | null> {
+async function latestRelease(cache: ReleaseCache, fetchJson: typeof fetch, now: number, askNow = false): Promise<LatestRelease | null> {
   const cached = readCache(cache.read())
-  if (cached && now - cached.checkedAt < CHECK_INTERVAL) return cached.release
+  if (!askNow && cached && now - cached.checkedAt < CHECK_INTERVAL) return cached.release
   const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
   if (cached?.etag) headers['If-None-Match'] = cached.etag
   const response = await fetchJson(LATEST_RELEASE, { headers, signal: AbortSignal.timeout(10_000) })
@@ -61,6 +66,7 @@ async function latestRelease(cache: ReleaseCache, fetchJson: typeof fetch, now: 
     return cached.release
   }
   if (!response.ok) {
+    if (askNow) throw new Error(`GitHub answered with ${response.status}`)
     cache.write({ checkedAt: now, etag: null, release: null })
     return null
   }
@@ -69,19 +75,39 @@ async function latestRelease(cache: ReleaseCache, fetchJson: typeof fetch, now: 
   return release
 }
 
+async function newerRelease(current: string, { tag, url, security }: LatestRelease, prepare: PrepareUpdate): Promise<UpdateInfo | null> {
+  if (updateLevel(current, tag) === 'none') return null
+  const version = versionOf(tag)
+  return { version, url, security, ready: await prepare(version) }
+}
+
+const versionOf = (tag: string): string => tag.replace(/^v/, '')
+
+type PrepareUpdate = (version: string) => Promise<boolean>
+
+const notPrepared: PrepareUpdate = () => Promise.resolve(false)
+
+interface CheckOptions {
+  fetchJson?: typeof fetch
+  now?: number
+  prepare?: PrepareUpdate
+}
+
 /**
- * The newest release when it is newer than `current` and worth the user's attention (see `updateLevel`), else null.
+ * The newest release when it is newer than `current` and either ready to install (`prepare`) or worth the user's
+ * attention without that (see `updateLevel`), else null.
  * Offline, rate-limited or without a release to read, there is nothing to tell: the check never fails the app.
  */
 export async function checkForUpdate(
   current: string,
   cache: ReleaseCache,
-  { fetchJson = fetch, now = Date.now() }: { fetchJson?: typeof fetch; now?: number } = {}
+  { fetchJson = fetch, now = Date.now(), prepare = notPrepared }: CheckOptions = {}
 ): Promise<UpdateInfo | null> {
   try {
     const release = await latestRelease(cache, fetchJson, now)
-    if (!release || updateLevel(current, release.tag, release.security) !== 'major') return null
-    return { version: release.tag.replace(/^v/, ''), url: release.url, security: release.security }
+    const update = release && (await newerRelease(current, release, prepare))
+    if (!release || !update) return null
+    return update.ready || updateLevel(current, release.tag, release.security) === 'major' ? update : null
   } catch {
     return null
   }
@@ -93,16 +119,40 @@ interface SettingsStore {
   setSetting(key: string, value: unknown): void
 }
 
+const settingsCache = (store: SettingsStore): ReleaseCache => ({
+  read: () => store.settings()[UPDATE_CACHE_SETTING],
+  write: (cached) => store.setSetting(UPDATE_CACHE_SETTING, cached)
+})
+
+export function rememberInstall(store: SettingsStore): void {
+  const release = readCache(store.settings()[UPDATE_CACHE_SETTING])?.release ?? null
+  store.setSetting(UPDATE_INSTALL_SETTING, release)
+}
+
+export function takeFailedInstall(current: string, store: SettingsStore): UpdateInfo | null {
+  const started = readRelease(store.settings()[UPDATE_INSTALL_SETTING])
+  if (!started) return null
+  store.setSetting(UPDATE_INSTALL_SETTING, null)
+  if (updateLevel(current, started.tag) === 'none') return null
+  return { version: versionOf(started.tag), url: started.url, security: started.security, ready: false, installFailed: true }
+}
+
 /** `checkForUpdate` unless the user switched the check off in Settings, with the last answer kept in the settings. */
 export function checkForUpdateIfOn(
   current: string,
   store: SettingsStore,
-  options?: { fetchJson?: typeof fetch; now?: number }
+  options?: CheckOptions
 ): Promise<UpdateInfo | null> {
   if (store.settings()[UPDATE_CHECK_SETTING] === false) return Promise.resolve(null)
-  const cache: ReleaseCache = {
-    read: () => store.settings()[UPDATE_CACHE_SETTING],
-    write: (cached) => store.setSetting(UPDATE_CACHE_SETTING, cached)
-  }
-  return checkForUpdate(current, cache, options)
+  return checkForUpdate(current, settingsCache(store), options)
+}
+
+export async function checkForUpdateNow(
+  current: string,
+  store: SettingsStore,
+  { fetchJson = fetch, now = Date.now(), prepare = notPrepared }: CheckOptions = {}
+): Promise<UpdateInfo | null> {
+  const release = await latestRelease(settingsCache(store), fetchJson, now, true)
+  if (!release) throw new Error('GitHub names no release')
+  return newerRelease(current, release, prepare)
 }
