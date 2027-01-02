@@ -134,3 +134,66 @@ it('keeps typing that could not be saved, and typing during the write, when a qu
   expect(onDisk.split('the quote')).toHaveLength(2)
   expect(view().state.doc.toString()).toBe(onDisk)
 })
+
+const until = (step: () => void = () => {}): Promise<void> =>
+  act(async () => {
+    step()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+const shownText = (): string => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.state.doc.toString()
+
+async function insertIntoA(typed = '') {
+  const disk: Record<string, string> = { 'A.md': 'text of A', 'B.md': 'text of B' }
+  readNote.mockImplementation((path) => Promise.resolve(disk[path]))
+  const write = (path: string, text: string, base?: string): Promise<string> => {
+    disk[path] = mergeText(base!, text, disk[path]) ?? text
+    return Promise.resolve(disk[path])
+  }
+  const writeNote = vi.fn(write)
+  let finishImage!: () => void
+  window.api.writeNote = writeNote
+  window.api.saveNoteImage = () => new Promise((resolve) => (finishImage = () => resolve('attachments/shot.png')))
+  const ref = createRef<PdfSplitNoteHandle>()
+  const select = (notePath: string): void =>
+    root.render(<PdfSplitNote ref={ref} pdfPath="Book.pdf" notePath={notePath} onSelectNote={() => {}} onOpenFullNote={() => {}} notify={() => {}} />)
+  await until(() => select('A.md'))
+  let inserted!: Promise<boolean>
+  const image = { base64: 'eA==', bytes: new Uint8Array(), previewUrl: '' }
+  await until(() => void (inserted = ref.current!.insertSnippet({ pdfPath: 'Book.pdf', page: 1, annotationId: 'a', quote: 'the quote', comment: '', image })))
+  if (typed) act(() => EditorView.findFromDOM(host.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 0, insert: typed } }))
+  return { disk, write, writeNote, select, inserted: () => inserted, finishImage: () => finishImage() }
+}
+
+it('shows the note switched to while an image is inserted into the note before it', async () => {
+  const { disk, write, writeNote, select, inserted, finishImage } = await insertIntoA('typed ')
+  let readB!: () => void
+  let writeA!: () => void
+  readNote.mockImplementationOnce((path) => new Promise((resolve) => (readB = () => resolve(disk[path]))))
+  await until(() => select('B.md'))
+  writeNote.mockImplementationOnce((path, text, base) => new Promise((resolve) => (writeA = () => resolve(write(path, text, base)))))
+  await until(finishImage)
+  await until(readB)
+  await until(writeA)
+  await expect(inserted()).resolves.toBe(true)
+  expect(shownText()).toBe('text of B')
+  expect(disk['A.md']).toMatch(/^typed text of A\n\n[^]*attachments\/shot\.png/)
+  await act(() => saveOpenNote())
+  expect(disk['B.md']).toBe('text of B')
+})
+
+it('inserts an image once when the note was left and opened again meanwhile', async () => {
+  const { disk, write, writeNote, select, inserted, finishImage } = await insertIntoA()
+  let answer!: () => void
+  writeNote.mockImplementationOnce(async (path, text, base) => {
+    const written = await write(path, text, base)
+    return new Promise((resolve) => (answer = () => resolve(written)))
+  })
+  await until(finishImage)
+  await until(() => select('B.md'))
+  await until(() => select('A.md'))
+  await until(answer)
+  await inserted()
+  await act(() => saveOpenNote())
+  expect(disk['A.md'].split('the quote')).toHaveLength(2)
+  expect(shownText()).toBe(disk['A.md'])
+})
