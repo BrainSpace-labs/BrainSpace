@@ -17,6 +17,9 @@ move across periods, and **Today** (`T`) to jump back.
   Click or drag across a time slot to create an event for that exact time, drag an event block to reschedule it, or
   drag its bottom edge to resize its length.
 
+An event that runs past midnight shows on both days in every view. Editing, moving or deleting either part changes the
+whole event.
+
 - **Lecture:** a start time, a length and a room. Tick **Every week** and set the **Last week** (the end of the
   semester), and it shows on that weekday every week until then.
 - **Exam:** a time and a room, both optional. The bar at the top counts the days to the next exam, and the

@@ -1,5 +1,6 @@
 import { BookOpen, CalendarClock, FileClock, GraduationCap, Timer, type LucideIcon } from 'lucide-react'
 import { endTime, type CalendarEvent, type EventKind, type Occurrence } from '../../shared/calendar'
+import { eventDurationMinutes, type DayOccurrence } from './calendarLayout'
 import { plural } from './util'
 
 export const KINDS: Record<EventKind, { name: string; icon: LucideIcon }> = {
@@ -24,6 +25,10 @@ export function timeText(event: CalendarEvent): string {
   if (event.time === null) return ''
   const minutes = event.kind === 'exam' ? null : event.minutes
   return minutes ? `${event.time}–${endTime(event.time, minutes)}` : event.time
+}
+
+export function dayTimeText({ event, carriedOver }: DayOccurrence): string {
+  return carriedOver && event.time ? `until ${endTime(event.time, eventDurationMinutes(event))}` : timeText(event)
 }
 
 export function untilText(daysLeft: number): string {

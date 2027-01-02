@@ -1,8 +1,8 @@
 import { Plus, Search, X } from 'lucide-react'
 import { useState, type ComponentProps } from 'react'
-import { fromLocalDate, occurrences, type CalendarEvent, type LocalDate, type Occurrence } from '../../../shared/calendar'
+import { fromLocalDate, type CalendarEvent, type LocalDate } from '../../../shared/calendar'
 import { appleSource } from '../appleCalendar'
-import { monthGridDays } from '../calendarLayout'
+import { monthGridDays, occurrencesByDay } from '../calendarLayout'
 import { KINDS, titleOf } from '../calendarText'
 import styles from '../css/CalendarList.module.css'
 import { CalendarAgenda } from './CalendarAgenda'
@@ -27,12 +27,7 @@ export function CalendarList({ anchor, today, events, onOpenDay, onCreate, ...ac
     return [titleOf(event), KINDS[event.kind].name, room, event.space, appleSource(event)?.name]
       .some((value) => value?.toLocaleLowerCase().includes(term))
   }) : events
-  const grouped = new Map<LocalDate, Occurrence[]>()
-  for (const item of occurrences(matching, days[0], days[days.length - 1])) {
-    const group = grouped.get(item.date)
-    if (group) group.push(item)
-    else grouped.set(item.date, [item])
-  }
+  const grouped = occurrencesByDay(matching, days[0], days[days.length - 1])
 
   return (
     <section className={styles.list} aria-label="Monthly agenda">

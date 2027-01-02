@@ -1,7 +1,8 @@
 import { CalendarDays, Pencil, X } from 'lucide-react'
 import { repeats, type CalendarEvent, type Occurrence } from '../../../shared/calendar'
 import { appleSource } from '../appleCalendar'
-import { KINDS, timeText, titleOf } from '../calendarText'
+import type { DayOccurrence } from '../calendarLayout'
+import { dayTimeText, KINDS, titleOf } from '../calendarText'
 import styles from '../css/CalendarAgenda.module.css'
 import { Button } from './shadcn/button'
 import { Checkbox } from './shadcn/checkbox'
@@ -45,7 +46,7 @@ export function CalendarAgenda({
   onEdit,
   onRemove
 }: {
-  day: Occurrence[]
+  day: DayOccurrence[]
   /** The space to name on a row; null to name none, as in the space's own calendar. */
   spaceOf: (event: CalendarEvent) => SpaceTag | null
   onSave: (event: CalendarEvent) => void
@@ -61,7 +62,7 @@ export function CalendarAgenda({
         const done = (event.kind === 'deadline' || event.kind === 'block') && event.done
         const source = appleSource(event)
         const space = spaceOf(event)
-        const when = timeText(event)
+        const when = dayTimeText(occurrence)
         const room = 'room' in event && event.room
         const text = (
           <span className={styles.text}>

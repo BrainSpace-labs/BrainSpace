@@ -1,8 +1,8 @@
 import { CalendarDays, Plus } from 'lucide-react'
 import { useState, type DragEvent } from 'react'
-import { fromLocalDate, occurrences, type CalendarEvent, type LocalDate, type Occurrence } from '../../../shared/calendar'
+import { addDays, endTime, fromLocalDate, type CalendarEvent, type LocalDate } from '../../../shared/calendar'
 import { appleSource, appleStyle } from '../appleCalendar'
-import { monthGridDays, moveEvent } from '../calendarLayout'
+import { dayShown, eventDurationMinutes, monthGridDays, moveEvent, occurrencesByDay, type DayOccurrence } from '../calendarLayout'
 import { KINDS, titleOf } from '../calendarText'
 import styles from '../css/CalendarMonthGrid.module.css'
 import type { SpaceTag } from './CalendarAgenda'
@@ -24,18 +24,19 @@ function EventPill({
   onRemove,
   onDragStart
 }: {
-  occurrence: Occurrence
+  occurrence: DayOccurrence
   space: SpaceTag | null
   onSave: (event: CalendarEvent) => void
   onEdit: (event: CalendarEvent) => void
   onRemove: (event: CalendarEvent, onlyDay?: LocalDate) => void
-  onDragStart: (occurrence: Occurrence) => void
+  onDragStart: (occurrence: DayOccurrence) => void
 }) {
   const { event } = occurrence
   const source = appleSource(event)
   const done = (event.kind === 'deadline' || event.kind === 'block') && event.done
   const Icon = KINDS[event.kind].icon
-  const time = event.kind === 'deadline' ? null : event.time
+  const start = event.kind === 'deadline' ? null : event.time
+  const time = start && occurrence.carriedOver ? `–${endTime(start, eventDurationMinutes(event))}` : start
   return (
     <CalendarEventPopover occurrence={occurrence} space={space} onSave={onSave} onEdit={onEdit} onRemove={onRemove}>
       <button
@@ -82,19 +83,13 @@ export function CalendarMonthGrid({
   onCreate: (date: LocalDate) => void
   onOpenDay: (date: LocalDate) => void
 }) {
-  const [dragging, setDragging] = useState<Occurrence | null>(null)
+  const [dragging, setDragging] = useState<DayOccurrence | null>(null)
   const [dropDay, setDropDay] = useState<LocalDate | null>(null)
 
   const days = monthGridDays(anchor)
   const weeks = days.length / 7
   const anchorMonth = anchor.slice(0, 7)
-  const shown = occurrences(events, days[0], days.at(-1)!)
-  const byDay = new Map<LocalDate, Occurrence[]>()
-  for (const occurrence of shown) {
-    const list = byDay.get(occurrence.date)
-    if (list) list.push(occurrence)
-    else byDay.set(occurrence.date, [occurrence])
-  }
+  const byDay = occurrencesByDay(events, days[0], days.at(-1)!)
 
   const weekdayLabels = days.slice(0, 7).map((d) => fromLocalDate(d).toLocaleDateString(undefined, { weekday: 'short' }))
 
@@ -106,7 +101,8 @@ export function CalendarMonthGrid({
   const handleDrop = (target: LocalDate, e: DragEvent): void => {
     e.preventDefault()
     endDrag()
-    if (dragging && dragging.date !== target) onSave(moveEvent(dragging, target))
+    if (!dragging || dayShown(dragging) === target) return
+    onSave(moveEvent(dragging, dragging.carriedOver ? addDays(target, -1) : target))
   }
 
   return (

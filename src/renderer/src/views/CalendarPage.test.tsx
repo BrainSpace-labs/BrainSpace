@@ -215,4 +215,131 @@ describe('CalendarPage', () => {
     await act(async () => void (await runUndo()))
     expect(saved).toEqual([exam])
   })
+
+  describe('an event past midnight', () => {
+    const night: CalendarEvent = { id: 'n', kind: 'lecture', title: 'Astronomy', date: '2026-12-10', time: '23:30', minutes: 90, room: '', repeat: null, space: null }
+    const weekly: CalendarEvent = { ...night, repeat: { until: '2026-12-24', skipped: ['2026-12-17'] } }
+    const HOUR = 56
+    const gridColumns = (): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[data-date]')].filter((c) => c.style.height === `${24 * HOUR}px`)
+    const part = (iso: string): HTMLElement | null =>
+      gridColumns().find((c) => c.dataset.date === iso)!.querySelector('[data-event-id="n"]')
+    const daysShown = (): string[] => gridColumns().filter((c) => c.querySelector('[data-event-id="n"]')).map((c) => c.dataset.date!)
+    const nextPeriod = (): void => click(host.querySelector('[aria-label^="Next "]')!)
+    const placeColumns = (): void =>
+      gridColumns().forEach((c, i) => {
+        c.getBoundingClientRect = () => new DOMRect(i * 100, 0, 99, 24 * HOUR)
+      })
+    const pointer = (target: EventTarget, kind: string, x: number, hour: number): void =>
+      act(() => void target.dispatchEvent(new PointerEvent(kind, { bubbles: true, button: 0, clientX: x, clientY: hour * HOUR })))
+    const drag = (from: Element, start: [x: number, hour: number], end: [x: number, hour: number]): void => {
+      pointer(from, 'pointerdown', ...start)
+      pointer(window, 'pointermove', ...end)
+      pointer(window, 'pointerup', ...end)
+    }
+
+    it('shows its rest from midnight on the following day', async () => {
+      await render([night])
+      click(button('Day', host))
+      const rest = part('2026-12-11')!
+      expect(rest.textContent).toContain('23:30–01:00')
+      expect([rest.style.top, rest.style.height]).toEqual(['1px', `${HOUR - 2}px`])
+      nextPeriod()
+      expect(daysShown()).toEqual([])
+      click(button('Week', host))
+      expect(daysShown()).toEqual(['2026-12-10', '2026-12-11'])
+    })
+
+    it('shows it on its own day only when it ends at midnight', async () => {
+      await render([{ ...night, minutes: 30 }])
+      click(button('Week', host))
+      expect(daysShown()).toEqual(['2026-12-10'])
+      click(button('Month', host))
+      expect(['2026-12-10', '2026-12-11'].map((d) => cellHas(d, 'Astronomy'))).toEqual([true, false])
+    })
+
+    it('shows both days in the month and the agenda, with the end on the second', async () => {
+      await render([night])
+      expect(dayCell('2026-12-10').textContent).toContain('23:30')
+      expect(dayCell('2026-12-11').textContent).toContain('–01:00')
+      click(button('Agenda', host))
+      const days = [...host.querySelectorAll('[aria-label="Monthly agenda"] li')].map((row) => row.textContent)
+      expect(days).toEqual(['23:30–01:00 · Astronomy', 'until 01:00 · Astronomy'])
+    })
+
+    it('follows each week of a series, without the cancelled one', async () => {
+      await render([weekly])
+      const shown = ['10', '11', '17', '18', '24', '25', '31'].filter((d) => cellHas(`2026-12-${d}`, 'Astronomy'))
+      expect(shown).toEqual(['10', '11', '24', '25'])
+    })
+
+    it('edits and deletes the original from its second part', async () => {
+      await render([night])
+      click(button('Day', host))
+      click(part('2026-12-11')!)
+      click(document.querySelector('[aria-label="Edit “Astronomy”"]')!)
+      const dialog = document.querySelector('[role="dialog"]')!
+      type(dialog.querySelector<HTMLInputElement>('input:not([type])')!, 'Stars')
+      click(button('Save', dialog))
+      expect(saved).toEqual([{ ...night, title: 'Stars' }])
+      click(part('2026-12-11')!)
+      click(document.querySelector('[aria-label="Remove “Stars”"]')!)
+      expect(saved).toEqual([])
+    })
+
+    it('takes the week it began in out of a series from its second part', async () => {
+      await render([weekly])
+      click(dayCell('2026-12-25').querySelector('[data-event-id="n"]')!)
+      click(document.querySelector('[aria-label="Remove “Astronomy”"]')!)
+      click(button('Only this day'))
+      expect(saved).toEqual([{ ...weekly, repeat: { until: '2026-12-24', skipped: ['2026-12-17', '2026-12-24'] } }])
+    })
+
+    it('moves the original by as many days as its second part is dragged', async () => {
+      await render([night])
+      click(button('Week', host))
+      placeColumns()
+      drag(part('2026-12-11')!, [450, 0.5], [550, 0.5])
+      expect(saved).toEqual([{ ...night, date: '2026-12-11' }])
+    })
+
+    it('moves the original by the time its second part is dragged', async () => {
+      await render([night])
+      click(button('Day', host))
+      placeColumns()
+      drag(part('2026-12-11')!, [50, 0.5], [50, 2.5])
+      expect(saved).toEqual([{ ...night, date: '2026-12-11', time: '01:30' }])
+    })
+
+    it('keeps its time when its first part is dragged to another day', async () => {
+      await render([night])
+      click(button('Week', host))
+      placeColumns()
+      drag(part('2026-12-10')!, [350, 23.75], [150, 23.75])
+      expect(saved).toEqual([{ ...night, date: '2026-12-08' }])
+    })
+
+    it('changes the length of the original at the end of its second part', async () => {
+      await render([night])
+      click(button('Day', host))
+      placeColumns()
+      drag(part('2026-12-11')!.querySelector('[aria-hidden="true"]:last-child')!, [50, 1], [50, 2])
+      expect(saved).toEqual([{ ...night, minutes: 150 }])
+    })
+
+    it('moves the original by the days its second part is dragged in the month', async () => {
+      await render([night])
+      const dragTo = (iso: string): void => {
+        const pill = dayCell('2026-12-11').querySelector('[data-event-id="n"]')!
+        for (const [target, kind] of [[pill, 'dragstart'], [dayCell(iso), 'drop']] as const) {
+          const event = new Event(kind, { bubbles: true, cancelable: true })
+          Object.assign(event, { dataTransfer: { setData: () => {} } })
+          act(() => void target.dispatchEvent(event))
+        }
+      }
+      dragTo('2026-12-11')
+      expect(saved).toEqual([night])
+      dragTo('2026-12-14')
+      expect(saved).toEqual([{ ...night, date: '2026-12-13' }])
+    })
+  })
 })
