@@ -150,6 +150,22 @@ it('points at the options of the deck when its own limit is too low', async () =
   expect(document.querySelector('.modal')?.textContent).toContain('Deck options')
 })
 
+it('counts the daily reset that is still to come between midnight and the start of the study day', async () => {
+  const limitUsedUp = deck(10, { counts: { new: 0, learning: 0, review: 0 } })
+  vi.setSystemTime(new Date(2026, 11, 24, 1))
+  await render('2026-12-25', [limitUsedUp])
+  expect(host.textContent).toContain('1 day left')
+  expect(host.textContent).not.toContain('too low')
+})
+
+it('warns after the last daily reset before the exam when the limit of the day is used up', async () => {
+  const limitUsedUp = deck(10, { counts: { new: 0, learning: 0, review: 0 } })
+  vi.setSystemTime(new Date(2026, 11, 24, 4))
+  await render('2026-12-25', [limitUsedUp])
+  expect(host.textContent).toContain('1 day left')
+  expect(host.textContent).toContain('start only 0 of the 10 new cards')
+})
+
 it('knows the exam day, a past exam, no new cards, no cards and no decks', async () => {
   await render('2026-12-24')
   expect(host.textContent).toContain('Exam today')

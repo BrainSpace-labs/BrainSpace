@@ -11,6 +11,7 @@ import {
   type SchedulingStates,
   type StateContext
 } from '../shared/scheduler'
+import { ROLLOVER_HOUR } from '../shared/studyDay'
 
 export interface DeckConfig {
   learnSteps: number[]
@@ -58,7 +59,7 @@ export const DEFAULT_CONFIG: DeckConfig = {
   fsrs: true,
   fsrsParams: [],
   desiredRetention: 0.9,
-  rolloverHour: 4,
+  rolloverHour: ROLLOVER_HOUR,
   newPerDay: 20,
   reviewsPerDay: 200,
   showQuestionWithAnswer: true
