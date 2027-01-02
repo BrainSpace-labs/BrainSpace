@@ -233,8 +233,7 @@ export class Notes {
     const next = folder ? `${folder}/${fileName}` : fileName
     if (next === path) return path
     const to = this.absolute(next)
-    // a change of case only is the same file on macOS and Windows
-    if (existsSync(to) && next.toLowerCase() !== path.toLowerCase()) throw new Error(`“${fileName}” already exists`)
+    if (existsSync(to) && this.onDisk(next) !== this.onDisk(path)) throw new Error(`“${fileName}” already exists`)
     this.relocate(path, next)
     return next
   }
