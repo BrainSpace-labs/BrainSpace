@@ -1320,7 +1320,6 @@ export const blockUser = async (client: ServerClient, name: string): Promise<voi
   await client.json('PUT', `/users/me/blocked/${encodeURIComponent(name.trim())}`)
 }
 
-/** Lifts a block. */
 export const unblockUser = async (client: ServerClient, name: string): Promise<void> => {
   await client.json('DELETE', `/users/me/blocked/${encodeURIComponent(name.trim())}`, undefined, [404])
 }

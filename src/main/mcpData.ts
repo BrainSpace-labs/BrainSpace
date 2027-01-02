@@ -152,7 +152,6 @@ export function registerDataTools(
     )
   }
 
-  // single cards
   server.registerTool(
     'forget_cards',
     {
@@ -196,7 +195,6 @@ export function registerDataTools(
     ({ deck_id }) => text(service.tagCounts(service.knownDeck(deck_id)).map(([tag, cards]) => ({ tag, cards })))
   )
 
-  // the card graph's topics
   server.registerTool(
     'card_topics',
     {
@@ -221,7 +219,6 @@ export function registerDataTools(
     }
   )
 
-  // settings the app shows
   const cardTypes = () => {
     const s = readCardTypeSettings(service.settings()[CARD_TYPE_SETTING])
     return { ...s, status: cardTypesStatus(s) }
@@ -274,7 +271,6 @@ export function registerDataTools(
     }
   )
 
-  // sync and plug-ins
   const placeState = (s: SyncPlaceStatus) => ({
     state: s.state,
     target: s.target &&

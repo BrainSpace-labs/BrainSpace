@@ -1,4 +1,4 @@
-import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Permission, PluginCheck } from '../shared/plugins'
 import { isBlockList, type BlockedPlugin } from '../shared/pluginBlockList'
@@ -40,8 +40,6 @@ export interface StoredPluginState {
 
 const DEFAULT_PLUGIN: StoredPlugin = { enabled: true, check: null }
 
-const EMPTY: StoredPluginState = { plugins: {}, loading: [], developerMode: false, agreementRequired: true }
-
 export class PluginStateFile {
   private state: StoredPluginState
 
@@ -61,7 +59,7 @@ export class PluginStateFile {
       }
     } catch {
       // missing or unreadable: as if no plug-in was ever set up
-      return { ...EMPTY, plugins: {}, loading: [] }
+      return { plugins: {}, loading: [], developerMode: false, agreementRequired: true }
     }
   }
 
@@ -255,10 +253,6 @@ export class PluginSettings {
 
   private static check(key: string): void {
     if (!/^_?[a-zA-Z][\w.-]{0,63}$/.test(key)) throw new Error(`invalid setting ${key}`)
-  }
-
-  exists(id: string): boolean {
-    return existsSync(this.dir(id))
   }
 
   /**

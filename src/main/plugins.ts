@@ -6,9 +6,6 @@ import type { Readable } from 'node:stream'
 import { parseManifest, runsInSandbox, type PluginManifest } from '../shared/plugins'
 import { HELLO } from '../shared/pluginBackend'
 
-export type { EmbeddingMethod, PluginManifest } from '../shared/plugins'
-export { parseManifest }
-
 // Plug-ins: optional parts installed into <data dir>/plugins/<id>/, so that the app itself stays small (see
 // specs/plugins.md and specs/embedding-plugin.md). A plug-in's script is a process, not code loaded into the app: the
 // app's own runtime (Bun, process.execPath) runs it, inside pluginSandbox.ts when `runsInSandbox` says so, and they
@@ -163,10 +160,6 @@ export class PluginProcess {
     // an option given as undefined (e.g. no runtime chosen) leaves the default
     const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
     this.o = { runtime: process.execPath, ...DEFAULTS, ...given }
-  }
-
-  get running(): boolean {
-    return this.child !== null
   }
 
   /** Runs one of the plug-in's own functions (a hook, or a request of its window module) and gives its result. */
@@ -356,7 +349,7 @@ export class PluginProcess {
     if (this.idleTimer) clearTimeout(this.idleTimer)
     if (!this.o.idleMs) return
     this.idleTimer = setTimeout(() => this.stop(), this.o.idleMs)
-    this.idleTimer.unref?.()
+    this.idleTimer.unref()
   }
 
   private restartLater(): void {
@@ -380,9 +373,4 @@ export function decodeVector(base64: string): Float32Array {
   // a copy: the bytes of a Buffer may not start at a multiple of 4
   const copy = new Uint8Array(bytes)
   return new Float32Array(copy.buffer)
-}
-
-/** The reverse of `decodeVector`, for plug-ins and tests. */
-export function encodeVector(vector: Float32Array): string {
-  return Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength).toString('base64')
 }
