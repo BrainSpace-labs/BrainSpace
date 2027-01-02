@@ -27,13 +27,18 @@ export function patchStudyPref(
   return changes ? { ...prefs, [path]: { ...pref, ...patch } } : prefs
 }
 
+const withMovedNote = (pref: PdfStudyPref, from: string, to: string | null): PdfStudyPref =>
+  pref.notePath && isWithin(pref.notePath, from) ? { ...pref, notePath: to === null ? null : movedPath(pref.notePath, from, to) } : pref
+
 /** Keeps each PDF's place when it or its folder is moved or renamed (`to`), and forgets it when trashed (`to` null). */
 export function movePdfStudyPrefs(from: string, to: string | null): void {
   updateSetting(PDF_STUDY_PREFS, readStudyPrefs, (prefs) =>
-    !Object.keys(prefs).some((path) => isWithin(path, from))
+    !Object.entries(prefs).some(([path, pref]) => isWithin(path, from) || withMovedNote(pref, from, to) !== pref)
       ? prefs
       : Object.fromEntries(
-          Object.entries(prefs).flatMap(([path, pref]) => (!isWithin(path, from) ? [[path, pref]] : to === null ? [] : [[movedPath(path, from, to), pref]]))
+          Object.entries(prefs).flatMap(([path, pref]) =>
+            to === null && isWithin(path, from) ? [] : [[to === null ? path : movedPath(path, from, to), withMovedNote(pref, from, to)]]
+          )
         )
   )
 }
