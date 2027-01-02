@@ -2807,7 +2807,7 @@ export class SyncEngine {
    * they had under the older keys on a target that can (feature `media-delete`). An image not on this device is
    * fetched from the target first, under any of the document's keys.
    */
-  async rekeyMedia(transport: SyncTransport, target: string, doc: string): Promise<string[]> {
+  async rekeyMedia(transport: SyncTransport, target: string, doc: string, only?: ReadonlySet<string>): Promise<string[]> {
     this.open()
     const loaded = this.docs.get(doc)
     if (!loaded) return []
@@ -2817,7 +2817,7 @@ export class SyncEngine {
     const referenced = this.referenced(loaded)
     const hashes: string[] = []
     for (const [name, hash] of media ? known : []) {
-      if (!referenced.has(name)) continue
+      if (!referenced.has(name) || (only && !only.has(hash))) continue
       let data = media?.has(name) && (await this.hash(name)) === hash ? await media.read(name) : null
       if (!data) {
         const fetched = await transport.getMedia(doc, hash)
@@ -2830,6 +2830,7 @@ export class SyncEngine {
     }
     if (!isSharedDoc(doc) || !this.library) return hashes
     for (const hash of new Set(this.library.fileHashes(doc))) {
+      if (only && !only.has(hash)) continue
       const here = this.library.readFile(doc, hash)
       const data = here && (await sha256(here)) === hash ? here : await transport.getMedia(doc, hash)
       if (!data || (await sha256(data)) !== hash) continue
@@ -2838,5 +2839,25 @@ export class SyncEngine {
       hashes.push(hash)
     }
     return hashes
+  }
+  async replaceOldMedia(transport: ServerTransport, target: string, doc: string): Promise<boolean> {
+    const old = await transport.mediaUnderOldKeys(doc, this.mediaHashes(doc))
+    if (!old.size) return true
+    for (const hash of new Set(await this.rekeyMedia(transport, target, doc, new Set(old.keys())))) {
+      if (!(await transport.hasMediaUnderCurrentKey(doc, hash))) continue
+      for (const id of old.get(hash) ?? []) await transport.deleteMedia(doc, id)
+      old.delete(hash)
+    }
+    return old.size === 0
+  }
+
+  private mediaHashes(doc: string): string[] {
+    this.open()
+    const loaded = this.docs.get(doc)
+    if (!loaded) return []
+    const referenced = this.referenced(loaded)
+    const images = this.media ? imagesOf(loaded.doc).filter(([name]) => referenced.has(name)).map(([, hash]) => hash) : []
+    const files = isSharedDoc(doc) ? (this.library?.fileHashes(doc) ?? []) : []
+    return [...new Set([...images, ...files])]
   }
 }

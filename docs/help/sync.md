@@ -86,7 +86,8 @@ With **Invite them first**, the other person gets nothing until they accept. The
 **Remove** stops what they receive and gives the deck a new key, so they cannot read what is added later — except an
 update another member's device had already written under the old key. On a server that can delete media (a newer
 sync server; the app checks for its `media-delete` feature), the deck's images are also re-encrypted with the new key
-and the old copies are deleted from the server. On an older server the images stay encrypted with the old key until
+and the old copies are deleted from the server. For about a day, your app also looks for images that another member
+was uploading during the removal, and does the same with them. On an older server the images stay encrypted with the old key until
 they are uploaded again, so keeping the removed person from them relies on the server's membership check
 ([BrainSpace-Server#61](https://github.com/BrainSpace-app/BrainSpace-Server/issues/61)).
 What they already fetched stays with them. A

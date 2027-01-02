@@ -53,6 +53,7 @@ export class FakeSpaceServer {
   offline = false
   fail: (line: string) => 'before' | 'after' | null = () => null
   beforeJoin: () => void = () => {}
+  beforeImageUpload: (user: string) => Promise<void> = () => Promise.resolve()
 
   has(doc: string, name: string): boolean {
     return this.docs.get(doc)?.members.get(name)?.state === 'member'
@@ -72,6 +73,7 @@ export class FakeSpaceServer {
     if (url.origin !== this.url) throw new Error(`a request to ${url.origin}`)
     const failure = this.fail(line)
     if (failure === 'before') throw new Error('connection lost')
+    if (method === 'PUT' && line.includes('/media/')) await this.beforeImageUpload(user)
     const response = this.answer(method, url.pathname.replace('/api/v1', '').split('/').slice(1).map(decodeURIComponent), user, init ?? {}, url.searchParams)
     if (failure === 'after') throw new Error('connection lost')
     return Promise.resolve(response)
