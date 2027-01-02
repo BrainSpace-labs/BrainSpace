@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { dayStart } from '../study'
+import { DEFAULT_CONFIG, dayStart, dueAt } from '../study'
 
 const ROLLOVER = 4
 const at = (iso: string): number => Date.parse(iso)
@@ -40,5 +40,24 @@ describe('dayStart in a time zone with daylight saving time', () => {
       expect(start.getTime()).toBeLessThanOrEqual(now)
       expect(nextStart.getTime()).toBeGreaterThan(now)
     }
+  })
+
+  const learningDue = (answered: string, minutes: number, rolloverHour = ROLLOVER): number =>
+    dueAt({ kind: 'learning', remainingSteps: 1, scheduledSecs: minutes * 60, elapsedSecs: 0, memoryState: null }, at(answered), { ...DEFAULT_CONFIG, rolloverHour })
+
+  it('keeps the length of a learning step in the night the clocks go back', () => {
+    expect(learningDue('2026-10-25T02:55:00+02:00', 10)).toBe(at('2026-10-25T02:05:00+01:00'))
+    expect(learningDue('2026-10-25T03:05:00+01:00', 10)).toBe(at('2026-10-25T03:15:00+01:00'))
+    expect(learningDue('2026-10-25T03:55:00+01:00', 10)).toBe(at('2026-10-25T04:00:00+01:00'))
+  })
+
+  it('ends the study day at the rollover in the night the clocks go forward', () => {
+    expect(learningDue('2026-03-29T01:55:00+01:00', 10)).toBe(at('2026-03-29T03:05:00+02:00'))
+    expect(learningDue('2026-03-29T00:30:00+01:00', 180)).toBe(at('2026-03-29T04:00:00+02:00'))
+    expect(learningDue('2026-03-29T03:05:00+02:00', 10)).toBe(at('2026-03-29T03:15:00+02:00'))
+  })
+
+  it('goes back to the rollover hour after a day on which the clocks skipped it', () => {
+    expect(learningDue('2026-03-30T01:00:00+02:00', 90, 2)).toBe(at('2026-03-30T02:00:00+02:00'))
   })
 })
