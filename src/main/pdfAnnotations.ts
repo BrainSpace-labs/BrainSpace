@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { allNotes, isWithin, movedPath } from '../shared/notes'
 import {
   isPdfPath,
@@ -34,15 +34,30 @@ interface Stored {
   annotations: PdfAnnotation[]
 }
 
-function readStored(file: string, legacyPath: string | null): Stored | null {
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    if (Array.isArray(parsed)) return legacyPath === null ? null : { path: legacyPath, annotations: parsed as PdfAnnotation[] }
-    const { path, annotations } = (parsed ?? {}) as Partial<Stored>
-    return typeof path === 'string' && Array.isArray(annotations) ? { path, annotations } : null
-  } catch {
-    return null
+export class UnreadableMarks extends Error {
+  constructor(readonly file: string) {
+    super(`The annotations of this PDF cannot be read, so they cannot be shown or changed. Restore or delete the damaged file ${file} in your notes folder`)
   }
+}
+
+const isMark = (mark: unknown): mark is PdfAnnotation => typeof (mark as Partial<PdfAnnotation> | null)?.id === 'string'
+
+function parseStored(text: string, legacyPath: string | null): Stored | null {
+  const parsed = JSON.parse(text) as unknown
+  const { path, annotations } = (Array.isArray(parsed) ? { path: legacyPath, annotations: parsed as unknown } : (parsed ?? {})) as Partial<Stored>
+  return typeof path === 'string' && Array.isArray(annotations) && annotations.every(isMark) ? { path, annotations } : null
+}
+
+function readStored(file: string, legacyPath: string | null): Stored | null {
+  let stored: Stored | null
+  try {
+    stored = parseStored(readFileSync(file, 'utf8'), legacyPath)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    stored = null
+  }
+  if (!stored) throw new UnreadableMarks(`${META_DIR}/${basename(file)}`)
+  return stored
 }
 
 const legacyPathOf = (file: string): string | null => {
@@ -77,8 +92,21 @@ export class PdfAnnotations {
 
   list(pdfPath: string): PdfAnnotation[] {
     const { current, legacy } = this.metaPaths(pdfPath)
-    const stored = existsSync(current) ? readStored(current, null) : legacy && existsSync(legacy) ? readStored(legacy, pdfPath) : null
-    return stored?.path === pdfPath ? stored.annotations : []
+    const stored = readStored(current, null) ?? (legacy === null ? null : readStored(legacy, pdfPath))
+    return stored?.annotations ?? []
+  }
+
+  private unreadableFile(pdfPath: string): string | null {
+    try {
+      this.list(pdfPath)
+      return null
+    } catch (e) {
+      return e instanceof UnreadableMarks ? e.file : null
+    }
+  }
+
+  private listReadable(pdfPath: string): PdfAnnotation[] {
+    return this.unreadableFile(pdfPath) === null ? this.list(pdfPath) : []
   }
 
   private save(pdfPath: string, annotations: PdfAnnotation[]): void {
@@ -104,13 +132,35 @@ export class PdfAnnotations {
   private stored(): string[] {
     if (!existsSync(this.folder)) return []
     return readdirSync(this.folder).flatMap((file) => {
-      const legacyPath = legacyPathOf(file)
-      return readStored(join(this.folder, file), legacyPath)?.path ?? []
+      try {
+        return readStored(join(this.folder, file), legacyPathOf(file))?.path ?? []
+      } catch {
+        return []
+      }
     })
   }
 
-  all(): Map<string, PdfAnnotation[]> {
-    return new Map(this.stored().map((path) => [path, this.list(path)]))
+  all(onUnreadable: (path: string, file: string) => void = () => {}, known: Iterable<string> = []): Map<string, PdfAnnotation[]> {
+    const marks = new Map<string, PdfAnnotation[]>()
+    for (const path of new Set([...this.stored(), ...known])) {
+      try {
+        const list = this.list(path)
+        if (list.length) marks.set(path, list)
+      } catch (e) {
+        if (e instanceof UnreadableMarks) onUnreadable(path, e.file)
+      }
+    }
+    return marks
+  }
+
+  carryUnreadable(before: PdfFile[], from: string, to: string): void {
+    for (const { path } of before) {
+      if (!isWithin(path, from) || this.unreadableFile(path) === null) continue
+      const next = this.metaPaths(movedPath(path, from, to))
+      const files = this.metaPaths(path)
+      const [file, target] = existsSync(files.current) ? [files.current, next.current] : [files.legacy, next.legacy ?? next.current]
+      if (file && !existsSync(target)) renameSync(file, target)
+    }
   }
 
   add(pdfPath: string, input: PdfAnnotationInput, now = Date.now()): PdfAnnotation {
@@ -159,8 +209,9 @@ export class PdfAnnotations {
     if (from === to) return
     const affected = before.filter((pdf) => isWithin(pdf.path, from))
     if (affected.length === 0) return
+    this.carryUnreadable(affected, from, to)
     for (const pdf of affected) {
-      const annotations = this.list(pdf.path)
+      const annotations = this.listReadable(pdf.path)
       if (!annotations.length) continue
       this.save(movedPath(pdf.path, from, to), annotations)
       this.save(pdf.path, [])
@@ -174,7 +225,7 @@ export class PdfAnnotations {
 
   /** Removes the annotations of a deleted PDF or folder and returns them, so `restore` can put them back. */
   remove(path: string): PdfAnnotationBackup {
-    const removed = this.stored().filter((pdfPath) => isWithin(pdfPath, path)).map((pdfPath) => ({ path: pdfPath, annotations: this.list(pdfPath) }))
+    const removed = this.stored().filter((pdfPath) => isWithin(pdfPath, path)).map((pdfPath) => ({ path: pdfPath, annotations: this.listReadable(pdfPath) }))
     for (const pdf of removed) this.save(pdf.path, [])
     return removed
   }
@@ -197,7 +248,7 @@ export class PdfAnnotations {
     }))
     for (const file of files) {
       if (matches.length >= limit) break
-      for (const ann of this.list(file.path)) {
+      for (const ann of this.listReadable(file.path)) {
         if (matches.length >= limit) break
         const text = `${ann.comment} ${ann.quote}`.trim()
         if (!text.toLowerCase().includes(needle)) continue

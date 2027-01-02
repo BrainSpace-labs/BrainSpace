@@ -172,6 +172,38 @@ describe('the files the annotations are stored in', () => {
   })
 })
 
+describe('annotations that cannot be read', () => {
+  const pdf = new Uint8Array([37, 80, 68, 70])
+  const mark = { page: 1, kind: 'highlight' as const, color: 'yellow' as const, rects: [], quote: 'q', comment: '' }
+  const file = (path: string): string => join(root, '.pdf-annotations', `${createHash('sha256').update(path).digest('hex')}.json`)
+
+  it.each(['{', '', '[]', '{"path":"Algebra.pdf","annotations":[null]}'])('are not replaced, and the user hears of it: %s', (damaged) => {
+    notes.saveFile('', 'Algebra.pdf', pdf)
+    const { id } = pdfs.add('Algebra.pdf', mark)
+    writeFileSync(file('Algebra.pdf'), damaged)
+    expect(() => pdfs.list('Algebra.pdf')).toThrow('cannot be read')
+    expect(() => pdfs.add('Algebra.pdf', mark)).toThrow('cannot be read')
+    expect(() => pdfs.update('Algebra.pdf', id, { comment: 'x' })).toThrow('cannot be read')
+    expect(() => pdfs.delete('Algebra.pdf', id)).toThrow('cannot be read')
+    expect(readFileSync(file('Algebra.pdf'), 'utf8')).toBe(damaged)
+    expect(pdfs.search('algebra')).toHaveLength(1)
+  })
+
+  it('move with their PDF, and do not stop the others from moving', () => {
+    for (const name of ['Algebra.pdf', 'Cells.pdf']) pdfs.add(notes.saveFile('Math', name, pdf), mark)
+    writeFileSync(file('Math/Algebra.pdf'), '{')
+    const before = pdfs.listPdfs('')
+    pdfs.relocate(before, 'Math', notes.rename('Math', 'Archive'))
+    expect(readFileSync(file('Archive/Algebra.pdf'), 'utf8')).toBe('{')
+    expect(pdfs.list('Archive/Cells.pdf')).toHaveLength(1)
+  })
+
+  it('are no annotations when there is no file', () => {
+    notes.saveFile('', 'Algebra.pdf', pdf)
+    expect(pdfs.list('Algebra.pdf')).toEqual([])
+  })
+})
+
 describe('PDF reference helpers', () => {
   it('writes a snippet whose crop links to the page, and a link after the text without a crop', () => {
     const snippet = { path: 'Math/Week 1.pdf', page: 2, annotationId: 'a1', quote: 'Line one\nLine two', comment: 'Why' }

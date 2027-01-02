@@ -218,6 +218,7 @@ export class DiskLibrary implements SyncLibrary {
     const { service, notes } = this.deps
     relocatePlaces(service, from, to)
     const annotations = new PdfAnnotations(notes())
+    annotations.carryUnreadable(annotations.listPdfs().filter((pdf) => isWithin(pdf.path, to)).map((pdf) => ({ ...pdf, path: movedPath(pdf.path, to, from) })), from, to)
     for (const [path, list] of annotations.all()) {
       if (isWithin(path, from)) annotations.restore([{ path: movedPath(path, from, to), annotations: list }, { path, annotations: [] }])
     }
@@ -231,8 +232,8 @@ export class DiskLibrary implements SyncLibrary {
     this.deps.service.setSetting(key, value)
   }
 
-  annotations(): Map<string, PdfAnnotation[]> {
-    return new PdfAnnotations(this.deps.notes()).all()
+  annotations(onUnreadable?: (path: string, file: string) => void, known?: Iterable<string>): Map<string, PdfAnnotation[]> {
+    return new PdfAnnotations(this.deps.notes()).all(onUnreadable, known)
   }
 
   setAnnotations(path: string, annotations: PdfAnnotation[]): void {

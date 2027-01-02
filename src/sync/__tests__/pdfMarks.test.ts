@@ -1,9 +1,10 @@
-import { utimesSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { PdfAnnotations } from '../../main/pdfAnnotations'
 import type { PdfAnnotation, PdfAnnotationInput } from '../../shared/pdfs'
-import { remove } from './libraryHarness'
+import { remove, text } from './libraryHarness'
 import { ChangeLog } from '../changeLog'
 import { PeopleBench, type PersonDevice } from './spacesHarness'
 
@@ -161,4 +162,78 @@ it('deletes the marks of a PDF with it', async () => {
   remove(ada, HERS)
   await people.settle(ada, bob)
   expect(his()).toEqual([])
+})
+
+const marksFile = (d: PersonDevice, path: string): string => join(d.root, '.pdf-annotations', `${createHash('sha256').update(path).digest('hex')}.json`)
+const damage = (d: PersonDevice, path: string): void => writeFileSync(marksFile(d, path), '{')
+const notSynced = (d: PersonDevice): { path: string; reason: string }[] => d.engine.libraryStatus().left
+
+it('keeps the marks of the others when the own ones cannot be read, and names the PDF', async () => {
+  add('Test')
+  await member()
+  people.bench.put(ada, 'Uni/Plan.md', 'plan')
+  damage(ada, HERS)
+  await people.settle(ada, bob)
+  expect(his()).toMatchObject([{ comment: 'Test' }])
+  expect(text(bob, 'Course/Plan.md')).toBe('plan')
+  expect(readFileSync(marksFile(ada, HERS), 'utf8')).toBe('{')
+  expect(notSynced(ada)).toMatchObject([{ path: HERS, reason: expect.stringContaining('.pdf-annotations/') as string }])
+  expect(notSynced(bob)).toEqual([])
+})
+
+it('keeps marks that others add to a PDF whose own marks cannot be read, and brings all back once the damaged file is deleted', async () => {
+  add('Test')
+  await member()
+  damage(ada, HERS)
+  await people.settle(ada, bob)
+  marks(bob).add(HIS, { ...MARK, comment: 'of bob' })
+  await people.settle(ada, bob)
+  expect(readFileSync(marksFile(ada, HERS), 'utf8')).toBe('{')
+  rmSync(marksFile(ada, HERS))
+  await people.settle(ada, bob)
+  for (const list of [hers(), his()]) expect(list.map(({ comment }) => comment).sort()).toEqual(['Test', 'of bob'])
+  expect(notSynced(ada)).toEqual([])
+})
+
+it('goes on where it stopped once the marks can be read again', async () => {
+  const changed = add('changed')
+  const deleted = add('deleted')
+  const own = add('own')
+  await member()
+  marks(ada).update(HERS, own, { comment: 'own of ada' })
+  const whole = readFileSync(marksFile(ada, HERS))
+  damage(ada, HERS)
+  await people.settle(ada, bob)
+  marks(bob).update(HIS, changed, { comment: 'changed by bob' })
+  marks(bob).delete(HIS, deleted)
+  await people.settle(bob, ada)
+  writeFileSync(marksFile(ada, HERS), whole)
+  await people.settle(ada, bob)
+  for (const list of [hers(), his()]) expect(list.map(({ comment }) => comment).sort()).toEqual(['changed by bob', 'own of ada'])
+  marks(ada).delete(HERS, own)
+  await people.settle(ada, bob)
+  expect(his()).toHaveLength(1)
+})
+
+it('keeps the marks of the others when a PDF with unreadable marks is renamed', async () => {
+  const to = 'Uni/Renamed.pdf'
+  const alone = people.person('ada', 'laptop')
+  add('Test')
+  await people.settle(ada, alone)
+  const before = marks(alone).list(HERS)
+  expect(before).toHaveLength(1)
+  damage(ada, HERS)
+  renameSync(join(ada.root, HERS), join(ada.root, to))
+  await people.settle(ada, alone)
+  expect(marks(alone).list(to)).toEqual(before)
+})
+
+it('keeps the marks of the others when the shared folder is renamed while the own ones cannot be read', async () => {
+  add('Test')
+  await member()
+  damage(ada, HERS)
+  renameSync(join(ada.root, 'Uni'), join(ada.root, 'Semester'))
+  await people.settle(ada, bob)
+  expect(his()).toMatchObject([{ comment: 'Test' }])
+  expect(notSynced(ada)).toMatchObject([{ path: 'Semester/Slides.pdf' }])
 })
